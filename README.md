@@ -28,6 +28,37 @@
 
 ---
 
+## 畫面
+
+> 以下為示範資料（假名）。
+
+### 會眾（手機）
+
+<p>
+  <img src="docs/screenshots/public-checkin.png" width="250" alt="點名名單">
+  <img src="docs/screenshots/public-verify.png" width="250" alt="首次驗證">
+  <img src="docs/screenshots/public-success.png" width="250" alt="點名成功">
+</p>
+
+### 管理後台
+
+<p>
+  <img src="docs/screenshots/admin-dashboard.png" width="420" alt="後台首頁">
+  <img src="docs/screenshots/admin-session-qr.png" width="420" alt="聚會 QR">
+</p>
+
+<p>
+  <img src="docs/screenshots/admin-attendance.png" width="420" alt="即時出席">
+  <img src="docs/screenshots/admin-stats.png" width="420" alt="統計">
+</p>
+
+<p>
+  <img src="docs/screenshots/admin-members.png" width="420" alt="會員管理">
+  <img src="docs/screenshots/admin-devices.png" width="420" alt="裝置綁定">
+</p>
+
+---
+
 ## 架構
 
 ```
