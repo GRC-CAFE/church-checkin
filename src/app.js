@@ -5,6 +5,8 @@ import { readForm, redirect, sendHtml, sendJson } from './http.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerImportExportRoutes } from './routes/importExport.js';
 import { registerMemberRoutes } from './routes/members.js';
+import { registerPublicRoutes } from './routes/public.js';
+import { registerSessionRoutes } from './routes/sessions.js';
 import { createRouter } from './router.js';
 
 export function createApp({ db, config }) {
@@ -16,6 +18,8 @@ export function createApp({ db, config }) {
   registerAdminRoutes(router, ctx);
   registerMemberRoutes(router, ctx);
   registerImportExportRoutes(router, ctx);
+  registerSessionRoutes(router, ctx);
+  registerPublicRoutes(router, ctx);
 
   return http.createServer(async (req, res) => {
     try {
