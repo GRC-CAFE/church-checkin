@@ -7,3 +7,6 @@ data/
 backups/
 .DS_Store
 *.log
+
+build/
+*.zip
