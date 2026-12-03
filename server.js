@@ -5,24 +5,34 @@ import { openDb } from './src/db.js';
 
 const config = loadConfig();
 const db = openDb(config.dbPath);
-const app = createApp({ db, config });
 
+const app = createApp({ db, config });
 const server = app.listen(config.port, () => {
-  console.log(`church-checkin listening on http://localhost:${config.port}`);
+  console.log(`church-checkin (admin + public) http://localhost:${config.port}`);
   console.log(`db: ${config.dbPath}`);
+});
+
+const publicApp = createApp({ db, config, publicOnly: true });
+const publicServer = publicApp.listen(config.publicPort, () => {
+  console.log(`church-checkin (public only) http://localhost:${config.publicPort}`);
 });
 
 startBackupScheduler(db, config);
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
-    server.close(() => {
+    let pending = 2;
+    const done = () => {
+      pending -= 1;
+      if (pending > 0) return;
       try {
         db.close();
       } catch {
         // ignore
       }
       process.exit(0);
-    });
+    };
+    server.close(done);
+    publicServer.close(done);
   });
 }

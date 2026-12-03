@@ -19,11 +19,11 @@ export function baseConfig(dir, overrides = {}) {
   };
 }
 
-export async function startServer(t, overrides = {}) {
+export async function startServer(t, overrides = {}, appOptions = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'church-test-'));
   const config = baseConfig(dir, overrides);
   const db = openDb(config.dbPath);
-  const server = createApp({ db, config });
+  const server = createApp({ db, config, ...appOptions });
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();

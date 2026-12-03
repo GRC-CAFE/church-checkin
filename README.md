@@ -23,6 +23,12 @@ ADMIN_PASSWORD=你的密碼 NODE_ENV=development npm start
 
 測試：`npm test`
 
+## 兩個入口
+
+- 公開（會眾）：`/c/<code>`，獨立 process，冇 admin route
+- 管理（tailnet）：`:8443/admin`，只限已登入 Tailscale 嘅裝置
+
 ## 狀態
 
-v0.1.0 — Tickets 01–14 已實作，62 個測試全綠。待實機（手機掃碼 / 教會 Windows 機）驗證。
+v0.1.0 — Tickets 01–14 已實作，63 個測試全綠。
+已通過真手機掃碼測試（Tailscale Funnel）。待教會 Windows 機部署。

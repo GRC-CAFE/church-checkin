@@ -57,6 +57,19 @@ test('admin actions are written to the audit log', async (t) => {
   assert.ok(actions.includes('member.create'), 'missing member.create');
 });
 
+test('public-only app exposes check-in routes but no admin surface', async (t) => {
+  const { base, db } = await startServer(t, {}, { publicOnly: true });
+  db.prepare(
+    "INSERT INTO sessions (type, title, service_date, status, code) VALUES ('worship', '主日崇拜', '2026-12-06', 'open', 'ABC234')",
+  ).run();
+  db.prepare("INSERT INTO members (name) VALUES ('陳大文')").run();
+
+  assert.equal((await fetch(`${base}/c/ABC234`)).status, 200);
+  assert.equal((await fetch(`${base}/admin`)).status, 404);
+  assert.equal((await fetch(`${base}/admin/login`)).status, 404);
+  assert.equal((await fetch(`${base}/health`)).status, 404);
+});
+
 test('revoking a device invalidates its cookie', async (t) => {
   const { base, db, cookie, memberId } = await setup(t);
 
