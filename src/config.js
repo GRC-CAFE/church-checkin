@@ -1,0 +1,14 @@
+import path from 'node:path';
+import process from 'node:process';
+
+const root = process.cwd();
+
+export function loadConfig(env = process.env) {
+  return {
+    nodeEnv: env.NODE_ENV ?? 'development',
+    port: Number(env.PORT ?? 3000),
+    dbPath: env.DB_PATH ?? path.join(root, 'data', 'church.db'),
+    backupDir: env.BACKUP_DIR ?? path.join(root, 'backups'),
+    publicBaseUrl: env.PUBLIC_BASE_URL ?? '',
+  };
+}

@@ -1,0 +1,14 @@
+{
+  "name": "church-checkin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "教會聚會點名系統（self-hosted）",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,25 @@
+import { createApp } from './src/app.js';
+import { loadConfig } from './src/config.js';
+import { openDb } from './src/db.js';
+
+const config = loadConfig();
+const db = openDb(config.dbPath);
+const app = createApp({ db, config });
+
+const server = app.listen(config.port, () => {
+  console.log(`church-checkin listening on http://localhost:${config.port}`);
+  console.log(`db: ${config.dbPath}`);
+});
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    server.close(() => {
+      try {
+        db.close();
+      } catch {
+        // ignore
+      }
+      process.exit(0);
+    });
+  });
+}
