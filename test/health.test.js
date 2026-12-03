@@ -10,7 +10,15 @@ async function startServer(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'church-http-'));
   const dbPath = path.join(dir, 'test.db');
   const db = openDb(dbPath);
-  const config = { dbPath, backupDir: path.join(dir, 'backups'), port: 0 };
+  const config = {
+    dbPath,
+    backupDir: path.join(dir, 'backups'),
+    port: 0,
+    adminUsername: 'admin',
+    adminPassword: 'test-password',
+    adminSecret: 'test-secret',
+    secureCookies: false,
+  };
   const server = createApp({ db, config });
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

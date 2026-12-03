@@ -10,5 +10,9 @@ export function loadConfig(env = process.env) {
     dbPath: env.DB_PATH ?? path.join(root, 'data', 'church.db'),
     backupDir: env.BACKUP_DIR ?? path.join(root, 'backups'),
     publicBaseUrl: env.PUBLIC_BASE_URL ?? '',
+    adminUsername: env.ADMIN_USERNAME ?? 'admin',
+    adminPassword: env.ADMIN_PASSWORD ?? '',
+    adminSecret: env.ADMIN_SECRET ?? '',
+    secureCookies: (env.NODE_ENV ?? 'development') === 'production',
   };
 }
