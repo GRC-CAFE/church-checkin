@@ -1,4 +1,5 @@
 import { createApp } from './src/app.js';
+import { startBackupScheduler } from './src/backup.js';
 import { loadConfig } from './src/config.js';
 import { openDb } from './src/db.js';
 
@@ -10,6 +11,8 @@ const server = app.listen(config.port, () => {
   console.log(`church-checkin listening on http://localhost:${config.port}`);
   console.log(`db: ${config.dbPath}`);
 });
+
+startBackupScheduler(db, config);
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {

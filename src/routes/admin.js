@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { latestBackupFile } from '../backup.js';
 import {
   clearAdminCookie,
   currentAdmin,
@@ -35,6 +37,26 @@ export function registerAdminRoutes(router, ctx) {
     redirect(res, '/admin/login');
   });
 
+  router.get('/admin/backup', (req, res) => {
+    const file = latestBackupFile(config.backupDir);
+    if (!file) {
+      return sendHtml(
+        res,
+        404,
+        layout({ title: '備份', body: '<h1>暫時未有備份</h1><p><a class="button" href="/admin">返回</a></p>', nav: adminNav() }),
+      );
+    }
+
+    const data = fs.readFileSync(file.path);
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'content-disposition': `attachment; filename="${file.name}"`,
+      'content-length': data.length,
+      'x-content-type-options': 'nosniff',
+    });
+    res.end(data);
+  });
+
   router.get('/admin', (req, res) => {
     const members = db.prepare("SELECT COUNT(*) AS n FROM members WHERE status = 'active'").get().n;
     const sessions = db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n;
@@ -54,6 +76,7 @@ ${
 }
 <p><a class="button" href="/admin/members">管理會員</a></p>
 <p><a class="button" href="/admin/sessions">聚會與點名</a></p>
+<p><a class="button secondary" href="/admin/backup">下載資料庫備份</a></p>
 `;
     sendHtml(res, 200, layout({ title: '後台', body, nav: adminNav() }));
   });
