@@ -33,7 +33,11 @@ export function registerMemberRoutes(router, ctx) {
   <input name="q" value="${escapeHtml(q)}" placeholder="搜尋姓名 / 英文名 / 電話">
   <button type="submit">搜尋</button>
 </form>
-<p><a class="button" href="/admin/members/new">新增會員</a></p>
+<p>
+  <a class="button" href="/admin/members/new">新增會員</a>
+  <a class="button secondary" href="/admin/members/import">CSV 匯入</a>
+  <a class="button secondary" href="/admin/members/export.csv">匯出 CSV</a>
+</p>
 <p class="muted">共 ${rows.length} 人${q ? `（搜尋：${escapeHtml(q)}）` : ''}</p>
 ${
   rows.length === 0
