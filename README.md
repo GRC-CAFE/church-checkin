@@ -11,8 +11,18 @@
 
 - [Spec](docs/SPEC.md)
 - [Tickets](docs/TICKETS.md)
-- 部署（待寫）：`docs/DEPLOY.md`
+- [部署指南](docs/DEPLOY.md)
+
+## 本機試跑
+
+```bash
+ADMIN_PASSWORD=你的密碼 NODE_ENV=development npm start
+# http://localhost:3000/health
+# http://localhost:3000/admin
+```
+
+測試：`npm test`
 
 ## 狀態
 
-Phase 0 訪談完成，Phase 1 spec/tickets 進行中。
+v0.1.0 — Tickets 01–14 已實作，62 個測試全綠。待實機（手機掃碼 / 教會 Windows 機）驗證。
