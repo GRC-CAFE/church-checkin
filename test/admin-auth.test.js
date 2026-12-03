@@ -57,6 +57,29 @@ test('tampered cookie is rejected', async (t) => {
   assert.equal(res.headers.get('location'), '/admin/login');
 });
 
+test('cookie is Secure only when the request arrives over https', async (t) => {
+  const { base } = await startServer(t);
+
+  const plain = await fetch(`${base}/admin/login`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ username: 'admin', password: 'test-password' }),
+  });
+  assert.doesNotMatch(plain.headers.getSetCookie()[0], /Secure/);
+
+  const secure = await fetch(`${base}/admin/login`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      'x-forwarded-proto': 'https',
+    },
+    body: new URLSearchParams({ username: 'admin', password: 'test-password' }),
+  });
+  assert.match(secure.headers.getSetCookie()[0], /Secure/);
+});
+
 test('logout clears the cookie', async (t) => {
   const { base } = await startServer(t);
   const { cookie } = await login(base);

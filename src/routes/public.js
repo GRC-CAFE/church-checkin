@@ -1,5 +1,5 @@
 import { boundMembers, bindMember, ensureDevice, isBound, readDevice } from '../device.js';
-import { readForm, sendHtml } from '../http.js';
+import { isSecureRequest, readForm, sendHtml } from '../http.js';
 import { clearFailures, hit, isLocked, recordFailure } from '../ratelimit.js';
 import { checkFactors, describeRequirements } from '../verify.js';
 import { escapeHtml } from '../views.js';
@@ -156,7 +156,7 @@ search.addEventListener('input', function () {
 
     clearFailures(key);
 
-    const device = ensureDevice(req, res, db, config.secureCookies);
+    const device = ensureDevice(req, res, db, isSecureRequest(req) || config.secureCookies);
     bindMember(db, device.id, member.id);
 
     const created = checkIn(db, session.id, member.id, 'self', device.id);

@@ -41,6 +41,12 @@ export async function readForm(req, limit = 2_000_000) {
   return Object.fromEntries(new URLSearchParams(text));
 }
 
+export function isSecureRequest(req) {
+  const proto = req.headers['x-forwarded-proto'];
+  if (typeof proto === 'string' && proto.split(',')[0].trim() === 'https') return true;
+  return Boolean(req.socket?.encrypted);
+}
+
 export function parseCookies(req) {
   const header = req.headers.cookie;
   if (!header) return {};

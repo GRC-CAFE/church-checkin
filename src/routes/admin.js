@@ -7,7 +7,7 @@ import {
   setAdminCookie,
   verifyPassword,
 } from '../auth.js';
-import { readForm, redirect, sendHtml } from '../http.js';
+import { isSecureRequest, readForm, redirect, sendHtml } from '../http.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
 
 export function registerAdminRoutes(router, ctx) {
@@ -30,7 +30,7 @@ export function registerAdminRoutes(router, ctx) {
 
     db.prepare("UPDATE admins SET last_login_at = datetime('now') WHERE id = ?").run(admin.id);
     audit(db, 'admin', admin.id, 'admin.login', { username: admin.username });
-    setAdminCookie(res, admin.id, secret, config.secureCookies);
+    setAdminCookie(res, admin.id, secret, isSecureRequest(req) || config.secureCookies);
     redirect(res, '/admin');
   });
 
