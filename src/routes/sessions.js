@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { audit } from '../audit.js';
 import { readForm, redirect, sendHtml } from '../http.js';
 import { qrSvg } from '../qr.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
@@ -76,8 +77,10 @@ ${rows
          VALUES (?, ?, ?, 'draft', ?)`,
       )
       .run(type, title, serviceDate, code);
+    const sessionId = Number(result.lastInsertRowid);
 
-    redirect(res, `/admin/sessions/${Number(result.lastInsertRowid)}`);
+    audit(db, 'admin', req.admin?.id ?? null, 'session.create', { id: sessionId, code });
+    redirect(res, `/admin/sessions/${sessionId}`);
   });
 
   router.get('/admin/sessions/:id', (req, res, { params }) => {
@@ -148,6 +151,7 @@ ${
       throw err;
     }
 
+    audit(db, 'admin', req.admin?.id ?? null, 'session.open', { id: session.id });
     redirect(res, `/admin/sessions/${session.id}`);
   });
 
@@ -155,6 +159,7 @@ ${
     db.prepare("UPDATE sessions SET status = 'closed', closes_at = datetime('now') WHERE id = ?").run(
       Number(params.id),
     );
+    audit(db, 'admin', req.admin?.id ?? null, 'session.close', { id: Number(params.id) });
     redirect(res, `/admin/sessions/${params.id}`);
   });
 }

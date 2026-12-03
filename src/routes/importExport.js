@@ -1,3 +1,4 @@
+import { audit } from '../audit.js';
 import { applyImport, planImport, toCsv } from '../csv.js';
 import { readForm, redirect, sendHtml } from '../http.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
@@ -92,6 +93,7 @@ ${previewRows
     }
 
     const result = applyImport(db, plan);
+    audit(db, 'admin', req.admin?.id ?? null, 'members.import', result);
     const body = `
 <h1>匯入完成</h1>
 <div class="notice">新增 ${result.inserted} 人、更新 ${result.updated} 人。</div>

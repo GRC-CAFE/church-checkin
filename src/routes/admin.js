@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { audit } from '../audit.js';
 import { latestBackupFile } from '../backup.js';
 import {
   clearAdminCookie,
@@ -28,6 +29,7 @@ export function registerAdminRoutes(router, ctx) {
     }
 
     db.prepare("UPDATE admins SET last_login_at = datetime('now') WHERE id = ?").run(admin.id);
+    audit(db, 'admin', admin.id, 'admin.login', { username: admin.username });
     setAdminCookie(res, admin.id, secret, config.secureCookies);
     redirect(res, '/admin');
   });
@@ -46,6 +48,8 @@ export function registerAdminRoutes(router, ctx) {
         layout({ title: '備份', body: '<h1>暫時未有備份</h1><p><a class="button" href="/admin">返回</a></p>', nav: adminNav() }),
       );
     }
+
+    audit(db, 'admin', req.admin?.id ?? null, 'backup.download', { file: file.name });
 
     const data = fs.readFileSync(file.path);
     res.writeHead(200, {

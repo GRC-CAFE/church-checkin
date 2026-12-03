@@ -1,3 +1,4 @@
+import { audit } from '../audit.js';
 import { readForm, redirect, sendHtml } from '../http.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
 
@@ -76,7 +77,7 @@ ${rows
     }
 
     const groupId = resolveGroup(db, form.group);
-    db.prepare(
+    const result = db.prepare(
       `INSERT INTO members (name, english_name, gender, phone, birthday_mmdd, group_id, status, note, fallback_code)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
@@ -90,6 +91,11 @@ ${rows
       form.note,
       form.fallback_code,
     );
+
+    audit(db, 'admin', req.admin?.id ?? null, 'member.create', {
+      id: Number(result.lastInsertRowid),
+      name: form.name,
+    });
 
     redirect(res, '/admin/members');
   });
@@ -139,6 +145,8 @@ ${rows
       id,
     );
 
+    audit(db, 'admin', req.admin?.id ?? null, 'member.update', { id });
+
     redirect(res, '/admin/members');
   });
 
@@ -146,6 +154,7 @@ ${rows
     db.prepare("UPDATE members SET status = 'inactive', updated_at = datetime('now') WHERE id = ?").run(
       Number(params.id),
     );
+    audit(db, 'admin', req.admin?.id ?? null, 'member.deactivate', { id: Number(params.id) });
     redirect(res, '/admin/members');
   });
 
@@ -153,6 +162,7 @@ ${rows
     db.prepare("UPDATE members SET status = 'active', updated_at = datetime('now') WHERE id = ?").run(
       Number(params.id),
     );
+    audit(db, 'admin', req.admin?.id ?? null, 'member.activate', { id: Number(params.id) });
     redirect(res, '/admin/members');
   });
 }

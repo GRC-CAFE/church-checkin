@@ -1,6 +1,6 @@
 import { boundMembers, bindMember, ensureDevice, isBound, readDevice } from '../device.js';
 import { readForm, sendHtml } from '../http.js';
-import { clearFailures, isLocked, recordFailure } from '../ratelimit.js';
+import { clearFailures, hit, isLocked, recordFailure } from '../ratelimit.js';
 import { checkFactors, describeRequirements } from '../verify.js';
 import { escapeHtml } from '../views.js';
 
@@ -115,6 +115,11 @@ search.addEventListener('input', function () {
   router.post('/c/:code/verify', async (req, res, { params }) => {
     const session = openSession(db, params.code);
     if (!session) return forbidden(res);
+
+    const ip = req.socket?.remoteAddress ?? 'unknown';
+    if (!hit(`ip:${ip}`, { max: 20, windowMs: 10 * 60 * 1000 }).allowed) {
+      return tooMany(res);
+    }
 
     const form = await readForm(req);
     const member = db
@@ -252,6 +257,17 @@ function successPage(session, names, createdAny) {
 </div>
 <a class="button" href="/c/${escapeHtml(session.code)}">返回名單</a>`,
   });
+}
+
+function tooMany(res) {
+  return sendHtml(
+    res,
+    429,
+    publicLayout({
+      title: '請稍後再試',
+      body: `<h1>嘗試次數過多</h1><div class="error">請稍後再試，或聯絡幹事。</div>`,
+    }),
+  );
 }
 
 function forbidden(res) {

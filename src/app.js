@@ -4,6 +4,7 @@ import { healthSnapshot } from './health.js';
 import { readForm, redirect, sendHtml, sendJson } from './http.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAttendanceRoutes } from './routes/attendance.js';
+import { registerDeviceRoutes } from './routes/devices.js';
 import { registerImportExportRoutes } from './routes/importExport.js';
 import { registerMemberRoutes } from './routes/members.js';
 import { registerPublicRoutes } from './routes/public.js';
@@ -24,6 +25,7 @@ export function createApp({ db, config }) {
   registerPublicRoutes(router, ctx);
   registerAttendanceRoutes(router, ctx);
   registerStatsRoutes(router, ctx);
+  registerDeviceRoutes(router, ctx);
 
   return http.createServer(async (req, res) => {
     try {
@@ -36,8 +38,10 @@ export function createApp({ db, config }) {
 
       const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
       const isLoginPath = pathname === '/admin/login';
-      if (isAdminPath && !isLoginPath && !currentAdmin(req, db, secret)) {
-        return redirect(res, '/admin/login');
+      if (isAdminPath && !isLoginPath) {
+        const admin = currentAdmin(req, db, secret);
+        if (!admin) return redirect(res, '/admin/login');
+        req.admin = admin;
       }
 
       const match = router.match(req.method, pathname);

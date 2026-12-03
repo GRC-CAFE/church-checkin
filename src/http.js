@@ -4,6 +4,9 @@ export function sendJson(res, status, body) {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(payload),
     'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer',
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
   });
   res.end(payload);
 }
@@ -13,13 +16,16 @@ export function sendHtml(res, status, html) {
     'content-type': 'text/html; charset=utf-8',
     'content-length': Buffer.byteLength(html),
     'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
     'referrer-policy': 'same-origin',
+    'content-security-policy':
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   });
   res.end(html);
 }
 
 export function redirect(res, location, status = 303) {
-  res.writeHead(status, { location });
+  res.writeHead(status, { location, 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' });
   res.end();
 }
 

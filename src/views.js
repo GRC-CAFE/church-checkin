@@ -71,6 +71,7 @@ export function adminNav() {
 <a href="/admin/members">會員</a>
 <a href="/admin/sessions">聚會</a>
 <a href="/admin/stats">統計</a>
+<a href="/admin/devices">裝置</a>
 <form method="post" action="/admin/logout" style="margin:0">
   <button class="secondary" style="margin:0;padding:8px 14px;min-height:0;font-size:16px">登出</button>
 </form>`;
