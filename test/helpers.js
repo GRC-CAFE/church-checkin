@@ -51,3 +51,15 @@ export async function login(base, username = 'admin', password = 'test-password'
 export function withCookie(cookie) {
   return { headers: { cookie } };
 }
+
+export function postForm(base, path, cookie, data) {
+  return fetch(`${base}${path}`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      cookie,
+    },
+    body: new URLSearchParams(data),
+  });
+}

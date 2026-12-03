@@ -3,6 +3,7 @@ import { currentAdmin, ensureAdmin, loadSecret } from './auth.js';
 import { healthSnapshot } from './health.js';
 import { readForm, redirect, sendHtml, sendJson } from './http.js';
 import { registerAdminRoutes } from './routes/admin.js';
+import { registerMemberRoutes } from './routes/members.js';
 import { createRouter } from './router.js';
 
 export function createApp({ db, config }) {
@@ -12,6 +13,7 @@ export function createApp({ db, config }) {
   const router = createRouter();
   const ctx = { db, config, secret };
   registerAdminRoutes(router, ctx);
+  registerMemberRoutes(router, ctx);
 
   return http.createServer(async (req, res) => {
     try {
