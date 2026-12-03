@@ -53,7 +53,7 @@ ${rows
   <td>${escapeHtml(m.birthday_mmdd ?? '')}</td>
   <td>${escapeHtml(m.group_name ?? '')}</td>
   <td>${m.status === 'active' ? '在籍' : '停用'}</td>
-  <td><a href="/admin/members/${m.id}/edit">修改</a></td>
+  <td><a href="/admin/members/${m.id}/edit">修改</a> · <a href="/admin/members/${m.id}/history">歷史</a></td>
 </tr>`,
   )
   .join('')}
