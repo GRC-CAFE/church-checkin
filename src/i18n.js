@@ -229,9 +229,14 @@ const MESSAGES = {
     invalidCredentials: 'Invalid username or password',
 
     // Session types & status
-    sessionTypeWorship: 'Sunday Worship',
+	sessionTypeWorship: 'Sunday Worship',
     sessionTypePrayer: 'Prayer Meeting',
-    sessionTypeBibleStudy: 'Bible Study',
+    sessionTypeGamblingRecovery: 'Gambling Recovery Course',
+    sessionTypeSenior: 'Senior Fellowship',
+    sessionTypeSpecialNeeds: 'Living Water Special Family Assembly',
+    sessionTypeYoungAdult: 'College & Young Adults Fellowship',
+    sessionTypeYouth: 'Youth Fellowship',
+    sessionTypeChildren: 'Children's Ministry',
     sessionTypeOther: 'Other',
     sessionTypeGathering: 'Gathering',
     statusOpen: 'Open',
