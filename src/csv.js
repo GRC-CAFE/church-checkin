@@ -98,7 +98,7 @@ function csvCell(value) {
   return text;
 }
 
-export function planImport(db, text) {
+export async function planImport(db, text) {
   const rows = parseCsv(text);
   const empty = { error: null, errors: [], inserts: [], updates: [], total: 0 };
 
@@ -139,7 +139,7 @@ export function planImport(db, text) {
       continue;
     }
 
-    const existing = findExisting(db, data);
+    const existing = await findExisting(db, data);
     if (existing) {
       plan.updates.push({ line, id: existing.id, data });
     } else {
@@ -150,15 +150,13 @@ export function planImport(db, text) {
   return plan;
 }
 
-export function applyImport(db, plan) {
-  db.exec('BEGIN');
-  try {
-    for (const { data } of plan.inserts) {
-      const groupId = resolveGroup(db, data.group);
-      db.prepare(
-        `INSERT INTO members (name, english_name, gender, phone, birthday_mmdd, group_id, status, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
+export async function applyImport(db, plan) {
+  for (const { data } of plan.inserts) {
+    const groupId = await resolveGroup(db, data.group);
+    await db.execute({
+      sql: `INSERT INTO members (name, english_name, gender, phone, birthday_mmdd, group_id, status, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
         data.name,
         data.english_name,
         data.gender,
@@ -167,15 +165,16 @@ export function applyImport(db, plan) {
         groupId,
         data.status,
         data.note,
-      );
-    }
+      ],
+    });
+  }
 
-    for (const { id, data } of plan.updates) {
-      const groupId = resolveGroup(db, data.group);
-      db.prepare(
-        `UPDATE members SET name = ?, english_name = ?, gender = ?, phone = ?, birthday_mmdd = ?,
-         group_id = ?, status = ?, note = ?, updated_at = datetime('now') WHERE id = ?`,
-      ).run(
+  for (const { id, data } of plan.updates) {
+    const groupId = await resolveGroup(db, data.group);
+    await db.execute({
+      sql: `UPDATE members SET name = ?, english_name = ?, gender = ?, phone = ?, birthday_mmdd = ?,
+            group_id = ?, status = ?, note = ?, updated_at = datetime('now') WHERE id = ?`,
+      args: [
         data.name,
         data.english_name,
         data.gender,
@@ -185,13 +184,8 @@ export function applyImport(db, plan) {
         data.status,
         data.note,
         id,
-      );
-    }
-
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+      ],
+    });
   }
 
   return { inserted: plan.inserts.length, updated: plan.updates.length };
@@ -239,19 +233,34 @@ function validate(data) {
   return problems;
 }
 
-function findExisting(db, data) {
+async function findExisting(db, data) {
   if (data.phone) {
-    return db.prepare('SELECT id FROM members WHERE name = ? AND phone = ?').get(data.name, data.phone);
+    const res = await db.execute({
+      sql: 'SELECT id FROM members WHERE name = ? AND phone = ?',
+      args: [data.name, data.phone],
+    });
+    return res.rows?.[0] ?? null;
   }
-  const rows = db
-    .prepare("SELECT id FROM members WHERE name = ? AND COALESCE(phone, '') = ''")
-    .all(data.name);
+  const res = await db.execute({
+    sql: "SELECT id FROM members WHERE name = ? AND COALESCE(phone, '') = ''",
+    args: [data.name],
+  });
+  const rows = res.rows ?? [];
   return rows.length === 1 ? rows[0] : null;
 }
 
-function resolveGroup(db, name) {
+async function resolveGroup(db, name) {
   if (!name) return null;
-  const existing = db.prepare('SELECT id FROM groups WHERE name = ?').get(name);
+  const existingRes = await db.execute({
+    sql: 'SELECT id FROM groups WHERE name = ?',
+    args: [name],
+  });
+  const existing = existingRes.rows?.[0] ?? null;
   if (existing) return existing.id;
-  return Number(db.prepare('INSERT INTO groups (name) VALUES (?)').run(name).lastInsertRowid);
+
+  const result = await db.execute({
+    sql: 'INSERT INTO groups (name) VALUES (?)',
+    args: [name],
+  });
+  return Number(result.lastInsertRowid);
 }
