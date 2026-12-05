@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { parseCookies } from './http.js';
+import { parseCookies } from '../http.js';
 
 const COOKIE_NAME = 'ck_device';
 const TTL_SECONDS = 180 * 24 * 60 * 60;
