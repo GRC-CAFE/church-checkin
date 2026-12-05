@@ -8,7 +8,7 @@ export function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-export function readDevice(req, db) {
+export async function readDevice(req, db) {
   const raw = parseCookies(req)[COOKIE_NAME];
   if (!raw) return null;
 
@@ -19,20 +19,30 @@ export function readDevice(req, db) {
   const token = raw.slice(separator + 1);
   if (!Number.isFinite(id) || !token) return null;
 
-  const device = db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
+  const res = await db.execute({
+    sql: 'SELECT * FROM devices WHERE id = ?',
+    args: [id],
+  });
+  const device = res.rows?.[0] ?? null;
   if (!device || device.revoked_at) return null;
   if (device.token_hash !== hashToken(token)) return null;
 
-  db.prepare("UPDATE devices SET last_seen_at = datetime('now') WHERE id = ?").run(id);
+  await db.execute({
+    sql: "UPDATE devices SET last_seen_at = datetime('now') WHERE id = ?",
+    args: [id],
+  });
   return device;
 }
 
-export function ensureDevice(req, res, db, secure) {
-  const existing = readDevice(req, db);
+export async function ensureDevice(req, res, db, secure) {
+  const existing = await readDevice(req, db);
   if (existing) return existing;
 
   const token = crypto.randomBytes(24).toString('base64url');
-  const result = db.prepare('INSERT INTO devices (token_hash) VALUES (?)').run(hashToken(token));
+  const result = await db.execute({
+    sql: 'INSERT INTO devices (token_hash) VALUES (?)',
+    args: [hashToken(token)],
+  });
   const id = Number(result.lastInsertRowid);
 
   const parts = [
@@ -49,33 +59,37 @@ export function ensureDevice(req, res, db, secure) {
   list.push(parts.join('; '));
   res.setHeader('set-cookie', list);
 
-  return db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
+  const createdRes = await db.execute({
+    sql: 'SELECT * FROM devices WHERE id = ?',
+    args: [id],
+  });
+  return createdRes.rows?.[0] ?? null;
 }
 
-export function isBound(db, deviceId, memberId) {
-  return Boolean(
-    db
-      .prepare('SELECT 1 FROM device_members WHERE device_id = ? AND member_id = ?')
-      .get(deviceId, memberId),
-  );
+export async function isBound(db, deviceId, memberId) {
+  const res = await db.execute({
+    sql: 'SELECT 1 FROM device_members WHERE device_id = ? AND member_id = ?',
+    args: [deviceId, memberId],
+  });
+  return Boolean(res.rows && res.rows.length > 0);
 }
 
-export function bindMember(db, deviceId, memberId) {
-  db.prepare('INSERT OR IGNORE INTO device_members (device_id, member_id) VALUES (?, ?)').run(
-    deviceId,
-    memberId,
-  );
+export async function bindMember(db, deviceId, memberId) {
+  await db.execute({
+    sql: 'INSERT OR IGNORE INTO device_members (device_id, member_id) VALUES (?, ?)',
+    args: [deviceId, memberId],
+  });
 }
 
-export function boundMembers(db, deviceId) {
-  return db
-    .prepare(
-      `SELECT m.id, m.name FROM device_members dm
-       JOIN members m ON m.id = dm.member_id
-       WHERE dm.device_id = ? AND m.status = 'active'
-       ORDER BY dm.verified_at`,
-    )
-    .all(deviceId);
+export async function boundMembers(db, deviceId) {
+  const res = await db.execute({
+    sql: `SELECT m.id, m.name FROM device_members dm
+          JOIN members m ON m.id = dm.member_id
+          WHERE dm.device_id = ? AND m.status = 'active'
+          ORDER BY dm.verified_at`,
+    args: [deviceId],
+  });
+  return res.rows ?? [];
 }
 
 export const DEVICE_COOKIE = COOKIE_NAME;
