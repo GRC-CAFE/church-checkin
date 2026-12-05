@@ -39,8 +39,13 @@ const MESSAGES = {
 
     // 聚会类型与状态
     sessionTypeWorship: '主日崇拜',
-    sessionTypePrayer: '祈祷会',
-    sessionTypeBibleStudy: '查经班',
+    sessionTypePrayer: '祷告会',
+    sessionTypeGamblingRecovery: '戒赌课程',
+    sessionTypeSenior: '金龄团契',
+    sessionTypeSpecialNeeds: '活水特殊家庭神召会',
+    sessionTypeYoungAdult: '大专生职青团契',
+    sessionTypeYouth: '青少年聚会',
+    sessionTypeChildren: '童心天国',
     sessionTypeOther: '其他',
     sessionTypeGathering: '聚会',
     statusOpen: '开放中',
