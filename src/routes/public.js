@@ -7,15 +7,16 @@ import { escapeHtml } from '../views.js';
 export function registerPublicRoutes(router, ctx) {
   const { db, config } = ctx;
 
-  router.get('/c/:code', (req, res, { params }) => {
-    const session = openSession(db, params.code);
+  router.get('/c/:code', async (req, res, { params }) => {
+    const session = await openSession(db, params.code);
     if (!session) return forbidden(res);
 
-    const device = readDevice(req, db);
-    const bound = device ? boundMembers(db, device.id) : [];
-    const members = db
-      .prepare("SELECT id, name, english_name FROM members WHERE status = 'active' ORDER BY name")
-      .all();
+    const device = await readDevice(req, db);
+    const bound = device ? await boundMembers(db, device.id) : [];
+    const membersRes = await db.execute(
+      "SELECT id, name, english_name FROM members WHERE status = 'active' ORDER BY name",
+    );
+    const members = membersRes.rows ?? [];
 
     const body = `
 <h1>${escapeHtml(session.title || typeLabel(session.type))}</h1>
@@ -65,17 +66,19 @@ search.addEventListener('input', function () {
     sendHtml(res, 200, publicLayout({ title: '點名', body }));
   });
 
-  router.get('/c/:code/m/:memberId', (req, res, { params }) => {
-    const session = openSession(db, params.code);
+  router.get('/c/:code/m/:memberId', async (req, res, { params }) => {
+    const session = await openSession(db, params.code);
     if (!session) return forbidden(res);
 
-    const member = db
-      .prepare("SELECT * FROM members WHERE id = ? AND status = 'active'")
-      .get(Number(params.memberId));
+    const memberRes = await db.execute({
+      sql: "SELECT * FROM members WHERE id = ? AND status = 'active'",
+      args: [Number(params.memberId)],
+    });
+    const member = memberRes.rows?.[0] ?? null;
     if (!member) return forbidden(res);
 
-    const device = readDevice(req, db);
-    if (device && isBound(db, device.id, member.id)) {
+    const device = await readDevice(req, db);
+    if (device && (await isBound(db, device.id, member.id))) {
       const body = `
 <h1>${escapeHtml(member.name)}</h1>
 <p>呢部手機已綁定，確認點名？</p>
@@ -113,7 +116,7 @@ search.addEventListener('input', function () {
   });
 
   router.post('/c/:code/verify', async (req, res, { params }) => {
-    const session = openSession(db, params.code);
+    const session = await openSession(db, params.code);
     if (!session) return forbidden(res);
 
     const ip = req.socket?.remoteAddress ?? 'unknown';
@@ -122,9 +125,11 @@ search.addEventListener('input', function () {
     }
 
     const form = await readForm(req);
-    const member = db
-      .prepare("SELECT * FROM members WHERE id = ? AND status = 'active'")
-      .get(Number(form.member_id));
+    const memberRes = await db.execute({
+      sql: "SELECT * FROM members WHERE id = ? AND status = 'active'",
+      args: [Number(form.member_id)],
+    });
+    const member = memberRes.rows?.[0] ?? null;
     if (!member) return forbidden(res);
 
     const key = `member:${member.id}`;
@@ -156,48 +161,49 @@ search.addEventListener('input', function () {
 
     clearFailures(key);
 
-    const device = ensureDevice(req, res, db, isSecureRequest(req) || config.secureCookies);
-    bindMember(db, device.id, member.id);
+    const device = await ensureDevice(req, res, db, isSecureRequest(req) || config.secureCookies);
+    await bindMember(db, device.id, member.id);
 
-    const created = checkIn(db, session.id, member.id, 'self', device.id);
-    return sendHtml(
-      res,
-      200,
-      successPage(session, [member.name], created),
-    );
-  });
-
-  router.post('/c/:code/checkin', async (req, res, { params }) => {
-    const session = openSession(db, params.code);
-    if (!session) return forbidden(res);
-
-    const form = await readForm(req);
-    const device = readDevice(req, db);
-    if (!device) return forbidden(res);
-
-    const member = db
-      .prepare("SELECT * FROM members WHERE id = ? AND status = 'active'")
-      .get(Number(form.member_id));
-    if (!member || !isBound(db, device.id, member.id)) return forbidden(res);
-
-    const created = checkIn(db, session.id, member.id, 'self', device.id);
+    const created = await checkIn(db, session.id, member.id, 'self', device.id);
     return sendHtml(res, 200, successPage(session, [member.name], created));
   });
 
-  router.post('/c/:code/quick', (req, res, { params }) => {
-    const session = openSession(db, params.code);
+  router.post('/c/:code/checkin', async (req, res, { params }) => {
+    const session = await openSession(db, params.code);
     if (!session) return forbidden(res);
 
-    const device = readDevice(req, db);
+    const form = await readForm(req);
+    const device = await readDevice(req, db);
     if (!device) return forbidden(res);
 
-    const members = boundMembers(db, device.id);
+    const memberRes = await db.execute({
+      sql: "SELECT * FROM members WHERE id = ? AND status = 'active'",
+      args: [Number(form.member_id)],
+    });
+    const member = memberRes.rows?.[0] ?? null;
+    if (!member || !(await isBound(db, device.id, member.id))) return forbidden(res);
+
+    const created = await checkIn(db, session.id, member.id, 'self', device.id);
+    return sendHtml(res, 200, successPage(session, [member.name], created));
+  });
+
+  router.post('/c/:code/quick', async (req, res, { params }) => {
+    const session = await openSession(db, params.code);
+    if (!session) return forbidden(res);
+
+    const device = await readDevice(req, db);
+    if (!device) return forbidden(res);
+
+    const members = await boundMembers(db, device.id);
     if (members.length === 0) return forbidden(res);
 
-    const created = members.map((m) => ({
-      name: m.name,
-      created: checkIn(db, session.id, m.id, 'self', device.id),
-    }));
+    const created = [];
+    for (const m of members) {
+      created.push({
+        name: m.name,
+        created: await checkIn(db, session.id, m.id, 'self', device.id),
+      });
+    }
 
     return sendHtml(
       res,
@@ -211,19 +217,22 @@ search.addEventListener('input', function () {
   });
 }
 
-function openSession(db, code) {
+async function openSession(db, code) {
   if (typeof code !== 'string' || code.length !== 6) return null;
-  return db.prepare("SELECT * FROM sessions WHERE code = ? AND status = 'open'").get(code) ?? null;
+  const res = await db.execute({
+    sql: "SELECT * FROM sessions WHERE code = ? AND status = 'open'",
+    args: [code],
+  });
+  return res.rows?.[0] ?? null;
 }
 
-function checkIn(db, sessionId, memberId, method, deviceId) {
-  const result = db
-    .prepare(
-      `INSERT OR IGNORE INTO attendance (session_id, member_id, method, device_id)
-       VALUES (?, ?, ?, ?)`,
-    )
-    .run(sessionId, memberId, method, deviceId ?? null);
-  return Number(result.changes) > 0;
+async function checkIn(db, sessionId, memberId, method, deviceId) {
+  const result = await db.execute({
+    sql: `INSERT OR IGNORE INTO attendance (session_id, member_id, method, device_id)
+          VALUES (?, ?, ?, ?)`,
+    args: [sessionId, memberId, method, deviceId ?? null],
+  });
+  return Number(result.rowsAffected ?? 0) > 0;
 }
 
 function verifyForm(code, member, requirements, error) {
@@ -253,7 +262,7 @@ function successPage(session, names, createdAny) {
     body: `<h1>${createdAny ? '點名成功' : '已經點名'}</h1>
 <div class="notice">
   ${escapeHtml(names.join('、'))}<br>
-  <span class="muted">${escapeHtml(session.title || typeLabel(session.type))}　${escapeHtml(session.service_date)}</span>
+  <span class="muted">${escapeHtml(session.title || typeLabel(session.type))} ${escapeHtml(session.service_date)}</span>
 </div>
 <a class="button" href="/c/${escapeHtml(session.code)}">返回名單</a>`,
   });
