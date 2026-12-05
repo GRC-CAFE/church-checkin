@@ -13,8 +13,8 @@ import { adminNav, escapeHtml, layout } from '../views.js';
 export function registerAdminRoutes(router, ctx) {
   const { db, config, secret } = ctx;
 
-  router.get('/admin/login', (req, res) => {
-    if (currentAdmin(req, db, secret)) return redirect(res, '/admin');
+  router.get('/admin/login', async (req, res) => {
+    if (await currentAdmin(req, db, secret)) return redirect(res, '/admin');
     sendHtml(res, 200, loginPage());
   });
 
@@ -23,13 +23,20 @@ export function registerAdminRoutes(router, ctx) {
     const username = String(form.username ?? '').trim();
     const password = String(form.password ?? '');
 
-    const admin = db.prepare('SELECT * FROM admins WHERE username = ?').get(username);
+    const adminRes = await db.execute({
+      sql: 'SELECT * FROM admins WHERE username = ?',
+      args: [username],
+    });
+    const admin = adminRes.rows?.[0] ?? null;
     if (!admin || !verifyPassword(password, admin.password_hash)) {
       return sendHtml(res, 401, loginPage('帳號或密碼不正確'));
     }
 
-    db.prepare("UPDATE admins SET last_login_at = datetime('now') WHERE id = ?").run(admin.id);
-    audit(db, 'admin', admin.id, 'admin.login', { username: admin.username });
+    await db.execute({
+      sql: "UPDATE admins SET last_login_at = datetime('now') WHERE id = ?",
+      args: [admin.id],
+    });
+    await audit(db, 'admin', admin.id, 'admin.login', { username: admin.username });
     setAdminCookie(res, admin.id, secret, isSecureRequest(req) || config.secureCookies);
     redirect(res, '/admin');
   });
@@ -39,7 +46,7 @@ export function registerAdminRoutes(router, ctx) {
     redirect(res, '/admin/login');
   });
 
-  router.get('/admin/backup', (req, res) => {
+  router.get('/admin/backup', async (req, res) => {
     const file = latestBackupFile(config.backupDir);
     if (!file) {
       return sendHtml(
@@ -49,7 +56,7 @@ export function registerAdminRoutes(router, ctx) {
       );
     }
 
-    audit(db, 'admin', req.admin?.id ?? null, 'backup.download', { file: file.name });
+    await audit(db, 'admin', req.admin?.id ?? null, 'backup.download', { file: file.name });
 
     const data = fs.readFileSync(file.path);
     res.writeHead(200, {
@@ -61,17 +68,21 @@ export function registerAdminRoutes(router, ctx) {
     res.end(data);
   });
 
-  router.get('/admin', (req, res) => {
-    const members = db.prepare("SELECT COUNT(*) AS n FROM members WHERE status = 'active'").get().n;
-    const sessions = db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n;
-    const open = db
-      .prepare("SELECT id, title, type, service_date, code FROM sessions WHERE status = 'open' LIMIT 1")
-      .get();
+  router.get('/admin', async (req, res) => {
+    const [membersRes, sessionsRes, openRes] = await Promise.all([
+      db.execute("SELECT COUNT(*) AS n FROM members WHERE status = 'active'"),
+      db.execute('SELECT COUNT(*) AS n FROM sessions'),
+      db.execute("SELECT id, title, type, service_date, code FROM sessions WHERE status = 'open' LIMIT 1"),
+    ]);
+
+    const members = Number(membersRes.rows?.[0]?.n ?? 0);
+    const sessions = Number(sessionsRes.rows?.[0]?.n ?? 0);
+    const open = openRes.rows?.[0] ?? null;
 
     const body = `
 <h1>後台首頁</h1>
 <div class="notice">
-  在籍會員：<strong>${Number(members)}</strong>　|　聚會場次：<strong>${Number(sessions)}</strong>
+  在籍會員：<strong>${members}</strong> | 聚會場次：<strong>${sessions}</strong>
 </div>
 ${
   open
