@@ -27,22 +27,26 @@ ORDER BY checkins DESC`;
 export function registerStatsRoutes(router, ctx) {
   const { db } = ctx;
 
-  router.get('/admin/members/:id/history', (req, res, { params }) => {
-    const member = db.prepare('SELECT * FROM members WHERE id = ?').get(Number(params.id));
+  router.get('/admin/members/:id/history', async (req, res, { params }) => {
+    const memberRes = await db.execute({
+      sql: 'SELECT * FROM members WHERE id = ?',
+      args: [Number(params.id)],
+    });
+    const member = memberRes.rows?.[0] ?? null;
     if (!member) {
       return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到會員</h1>', nav: adminNav() }));
     }
 
-    const rows = db
-      .prepare(
-        `SELECT s.id, s.service_date, s.type, s.title, s.status,
-                EXISTS(SELECT 1 FROM attendance a WHERE a.session_id = s.id AND a.member_id = ?) AS attended
-         FROM sessions s
-         WHERE s.status IN ('open', 'closed')
-         ORDER BY s.service_date DESC, s.id DESC
-         LIMIT 200`,
-      )
-      .all(member.id);
+    const historyRes = await db.execute({
+      sql: `SELECT s.id, s.service_date, s.type, s.title, s.status,
+              EXISTS(SELECT 1 FROM attendance a WHERE a.session_id = s.id AND a.member_id = ?) AS attended
+       FROM sessions s
+       WHERE s.status IN ('open', 'closed')
+       ORDER BY s.service_date DESC, s.id DESC
+       LIMIT 200`,
+      args: [member.id],
+    });
+    const rows = historyRes.rows ?? [];
 
     const attendedCount = rows.filter((r) => Number(r.attended) === 1).length;
     const rate = rows.length > 0 ? Math.round((attendedCount / rows.length) * 1000) / 10 : 0;
@@ -50,7 +54,7 @@ export function registerStatsRoutes(router, ctx) {
     const body = `
 <h1>${escapeHtml(member.name)} 的出席紀錄</h1>
 <div class="notice">
-  出席 <strong>${attendedCount}</strong> / ${rows.length} 場　|　出席率 <strong>${rate}%</strong>
+  出席 <strong>${attendedCount}</strong> / ${rows.length} 場 | 出席率 <strong>${rate}%</strong>
 </div>
 ${
   rows.length === 0
@@ -74,10 +78,16 @@ ${rows
     sendHtml(res, 200, layout({ title: '出席紀錄', body, nav: adminNav() }));
   });
 
-  router.get('/admin/stats', (req, res) => {
-    const months = db.prepare(MONTH_SQL).all();
-    const types = db.prepare(TYPE_SQL).all();
-    const activeMembers = Number(db.prepare("SELECT COUNT(*) AS n FROM members WHERE status = 'active'").get().n);
+  router.get('/admin/stats', async (req, res) => {
+    const [monthsRes, typesRes, activeRes] = await Promise.all([
+      db.execute(MONTH_SQL),
+      db.execute(TYPE_SQL),
+      db.execute("SELECT COUNT(*) AS n FROM members WHERE status = 'active'"),
+    ]);
+
+    const months = monthsRes.rows ?? [];
+    const types = typesRes.rows ?? [];
+    const activeMembers = Number(activeRes.rows?.[0]?.n ?? 0);
 
     const body = `
 <h1>統計</h1>
@@ -130,9 +140,14 @@ ${types
     sendHtml(res, 200, layout({ title: '統計', body, nav: adminNav() }));
   });
 
-  router.get('/admin/stats/export.csv', (req, res) => {
-    const months = db.prepare(MONTH_SQL).all();
-    const activeMembers = Number(db.prepare("SELECT COUNT(*) AS n FROM members WHERE status = 'active'").get().n);
+  router.get('/admin/stats/export.csv', async (req, res) => {
+    const [monthsRes, activeRes] = await Promise.all([
+      db.execute(MONTH_SQL),
+      db.execute("SELECT COUNT(*) AS n FROM members WHERE status = 'active'"),
+    ]);
+
+    const months = monthsRes.rows ?? [];
+    const activeMembers = Number(activeRes.rows?.[0]?.n ?? 0);
 
     const rows = months.map((m) => ({
       month: m.month,
