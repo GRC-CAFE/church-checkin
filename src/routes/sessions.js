@@ -9,7 +9,7 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const TYPE_KEYS = {
   worship: 'sessionTypeWorship',
   prayer: 'sessionTypePrayer',
-  bible_study: 'sessionTypeBibleStudy',
+  Course: 'sessionTypeCourse',
   other: 'sessionTypeOther',
 };
 const TYPE_VALUES = Object.keys(TYPE_KEYS);
