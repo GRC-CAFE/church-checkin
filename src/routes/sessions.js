@@ -1,65 +1,67 @@
 import crypto from 'node:crypto';
 import { audit } from '../audit.js';
+import { DEFAULT_LANG, t } from '../i18n.js';
 import { readForm, redirect, sendHtml } from '../http.js';
 import { qrSvg } from '../qr.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const TYPES = [
-  { value: 'worship', label: '主日崇拜' },
-  { value: 'prayer', label: '祈禱會' },
-  { value: 'bible_study', label: '查經班' },
-  { value: 'other', label: '其他' },
-];
+const TYPE_KEYS = {
+  worship: 'sessionTypeWorship',
+  prayer: 'sessionTypePrayer',
+  bible_study: 'sessionTypeBibleStudy',
+  other: 'sessionTypeOther',
+};
+const TYPE_VALUES = Object.keys(TYPE_KEYS);
 
 export function registerSessionRoutes(router, ctx) {
   const { db, config } = ctx;
 
-  router.get('/admin/sessions', async (req, res) => {
+  router.get('/admin/sessions', async (req, res, { lang = DEFAULT_LANG }) => {
     const listRes = await db.execute('SELECT * FROM sessions ORDER BY service_date DESC, id DESC LIMIT 100');
     const rows = listRes.rows ?? [];
 
     const body = `
-<h1>聚會與點名</h1>
+<h1>${escapeHtml(t(lang, 'sessionsTitle'))}</h1>
 ${
   rows.length === 0
-    ? '<p class="notice">未有聚會場次。</p>'
+    ? `<p class="notice">${escapeHtml(t(lang, 'noSessionsNotice'))}</p>`
     : `<table>
-<thead><tr><th>日期</th><th>聚會</th><th>狀態</th><th>Code</th><th></th></tr></thead>
+<thead><tr><th>${escapeHtml(t(lang, 'date'))}</th><th>${escapeHtml(t(lang, 'sessionCol'))}</th><th>${escapeHtml(t(lang, 'status'))}</th><th>${escapeHtml(t(lang, 'codeCol'))}</th><th></th></tr></thead>
 <tbody>
 ${rows
   .map(
     (s) => `<tr>
   <td>${escapeHtml(s.service_date)}</td>
-  <td>${escapeHtml(s.title || typeLabel(s.type))}</td>
-  <td>${statusBadge(s.status)}</td>
+  <td>${escapeHtml(s.title || typeLabel(s.type, lang))}</td>
+  <td>${statusBadge(s.status, lang)}</td>
   <td>${escapeHtml(s.code ?? '')}</td>
-  <td><a href="/admin/sessions/${s.id}">開啟</a></td>
+  <td><a href="/admin/sessions/${s.id}">${escapeHtml(t(lang, 'openAction'))}</a></td>
 </tr>`,
   )
   .join('')}
 </tbody></table>`
 }
 
-<h2>建立新場次</h2>
+<h2>${escapeHtml(t(lang, 'createSessionTitle'))}</h2>
 <form method="post" action="/admin/sessions">
-  <label for="type">聚會類型</label>
+  <label for="type">${escapeHtml(t(lang, 'sessionTypeLabel'))}</label>
   <select id="type" name="type">
-    ${TYPES.map((t) => `<option value="${t.value}">${t.label}</option>`).join('')}
+    ${TYPE_VALUES.map((val) => `<option value="${val}">${escapeHtml(typeLabel(val, lang))}</option>`).join('')}
   </select>
-  <label for="title">名稱（可留空）</label>
-  <input id="title" name="title" placeholder="例如：12 月第一個主日崇拜">
-  <label for="service_date">日期</label>
+  <label for="title">${escapeHtml(t(lang, 'sessionTitleLabel'))}</label>
+  <input id="title" name="title" placeholder="${escapeHtml(t(lang, 'sessionTitlePlaceholder'))}">
+  <label for="service_date">${escapeHtml(t(lang, 'serviceDateLabel'))}</label>
   <input id="service_date" name="service_date" type="date" required value="${today()}">
-  <button type="submit">建立場次</button>
+  <button type="submit">${escapeHtml(t(lang, 'createSessionBtn'))}</button>
 </form>
 `;
-    sendHtml(res, 200, layout({ title: '聚會', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title: t(lang, 'sessionPageTitle'), body, nav: adminNav(lang), lang }));
   });
 
-  router.post('/admin/sessions', async (req, res) => {
+  router.post('/admin/sessions', async (req, res, { lang = DEFAULT_LANG }) => {
     const form = await readForm(req);
-    const type = TYPES.some((t) => t.value === form.type) ? form.type : 'worship';
+    const type = TYPE_VALUES.includes(form.type) ? form.type : 'worship';
     const title = String(form.title ?? '').trim() || null;
     const serviceDate = String(form.service_date ?? '').trim();
 
@@ -67,7 +69,12 @@ ${rows
       return sendHtml(
         res,
         400,
-        layout({ title: '聚會', body: `<h1>日期不正確</h1><p><a class="button" href="/admin/sessions">返回</a></p>`, nav: adminNav() }),
+        layout({
+          title: t(lang, 'sessionPageTitle'),
+          body: `<h1>${escapeHtml(t(lang, 'invalidDateTitle'))}</h1><p><a class="button" href="/admin/sessions">${escapeHtml(t(lang, 'back'))}</a></p>`,
+          nav: adminNav(lang),
+          lang,
+        }),
       );
     }
 
@@ -83,14 +90,23 @@ ${rows
     redirect(res, `/admin/sessions/${sessionId}`);
   });
 
-  router.get('/admin/sessions/:id', async (req, res, { params }) => {
+  router.get('/admin/sessions/:id', async (req, res, { params, lang = DEFAULT_LANG }) => {
     const sessionRes = await db.execute({
       sql: 'SELECT * FROM sessions WHERE id = ?',
       args: [Number(params.id)],
     });
     const session = sessionRes.rows?.[0] ?? null;
     if (!session) {
-      return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到場次</h1>', nav: adminNav() }));
+      return sendHtml(
+        res,
+        404,
+        layout({
+          title: t(lang, 'notFound'),
+          body: `<h1>${escapeHtml(t(lang, 'sessionNotFound'))}</h1>`,
+          nav: adminNav(lang),
+          lang,
+        }),
+      );
     }
 
     const base = publicBaseUrl(req, config);
@@ -101,55 +117,72 @@ ${rows
     });
     const attended = Number(attendedRes.rows?.[0]?.n ?? 0);
 
+    const sep = lang === 'en' ? ' | ' : ' | ';
+    const colon = lang === 'en' ? ': ' : '：';
+
     const body = `
-<h1>${escapeHtml(session.title || typeLabel(session.type))}</h1>
+<h1>${escapeHtml(session.title || typeLabel(session.type, lang))}</h1>
 <div class="notice">
-  日期：<strong>${escapeHtml(session.service_date)}</strong> | 狀態：${statusBadge(session.status)}
-  ${session.code ? ` | Code：<strong>${escapeHtml(session.code)}</strong>` : ''}
-  ${session.status === 'open' ? ` | 已點名：<strong>${attended}</strong>` : ''}
+  ${escapeHtml(t(lang, 'date'))}${colon}<strong>${escapeHtml(session.service_date)}</strong>${sep}${escapeHtml(t(lang, 'status'))}${colon}${statusBadge(session.status, lang)}
+  ${session.code ? `${sep}${escapeHtml(t(lang, 'codeCol'))}${colon}<strong>${escapeHtml(session.code)}</strong>` : ''}
+  ${session.status === 'open' ? `${sep}${escapeHtml(t(lang, 'checkinCount'))}${colon}<strong>${attended}</strong>` : ''}
 </div>
 ${
   session.status === 'open' && checkinUrl
-    ? `<h2>會眾掃描</h2>
+    ? `<h2>${escapeHtml(t(lang, 'scanTitle'))}</h2>
 ${qrSvg(checkinUrl)}
-<p class="muted">網址：<code>${escapeHtml(checkinUrl)}</code></p>`
+<p class="muted">${escapeHtml(t(lang, 'checkinUrlLabel'))}${colon}<code>${escapeHtml(checkinUrl)}</code></p>`
     : session.status === 'closed'
-      ? '<p class="muted">場次已結束，Code 已失效。</p>'
-      : '<p class="muted">按「開放點名」後會顯示 QR code。</p>'
+      ? `<p class="muted">${escapeHtml(t(lang, 'sessionClosedHint'))}</p>`
+      : `<p class="muted">${escapeHtml(t(lang, 'sessionDraftHint'))}</p>`
 }
 
 <p>
 ${
   session.status === 'draft'
-    ? `<form method="post" action="/admin/sessions/${session.id}/open" style="display:inline"><button type="submit">開放點名</button></form>`
+    ? `<form method="post" action="/admin/sessions/${session.id}/open" style="display:inline"><button type="submit">${escapeHtml(t(lang, 'openCheckinBtn'))}</button></form>`
     : ''
 }
 ${
   session.status === 'open'
-    ? `<form method="post" action="/admin/sessions/${session.id}/close" style="display:inline"><button class="danger" type="submit">結束點名</button></form>`
+    ? `<form method="post" action="/admin/sessions/${session.id}/close" style="display:inline"><button class="danger" type="submit">${escapeHtml(t(lang, 'closeCheckinBtn'))}</button></form>`
     : ''
 }
-<a class="button secondary" href="/admin/sessions">返回</a>
+<a class="button secondary" href="/admin/sessions">${escapeHtml(t(lang, 'back'))}</a>
 </p>
-<p><a class="button" href="/admin/sessions/${session.id}/attendance">出席名單</a></p>
+<p><a class="button" href="/admin/sessions/${session.id}/attendance">${escapeHtml(t(lang, 'attendanceListBtn'))}</a></p>
 `;
-    sendHtml(res, 200, layout({ title: '場次', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title: t(lang, 'sessionDetailTitle'), body, nav: adminNav(lang), lang }));
   });
 
-  router.post('/admin/sessions/:id/open', async (req, res, { params }) => {
+  router.post('/admin/sessions/:id/open', async (req, res, { params, lang = DEFAULT_LANG }) => {
     const sessionRes = await db.execute({
       sql: 'SELECT * FROM sessions WHERE id = ?',
       args: [Number(params.id)],
     });
     const session = sessionRes.rows?.[0] ?? null;
     if (!session) {
-      return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到場次</h1>', nav: adminNav() }));
+      return sendHtml(
+        res,
+        404,
+        layout({
+          title: t(lang, 'notFound'),
+          body: `<h1>${escapeHtml(t(lang, 'sessionNotFound'))}</h1>`,
+          nav: adminNav(lang),
+          lang,
+        }),
+      );
     }
     if (session.status === 'closed') {
       return sendHtml(
         res,
         400,
-        layout({ title: '場次', body: '<h1>已結束的場次不能重新開放</h1><p><a class="button" href="/admin/sessions">返回</a></p>', nav: adminNav() }),
+        layout({
+          title: t(lang, 'sessionDetailTitle'),
+          body: `<h1>${escapeHtml(t(lang, 'cannotReopenClosed'))}</h1><p><a class="button" href="/admin/sessions">${escapeHtml(t(lang, 'back'))}</a></p>`,
+          nav: adminNav(lang),
+          lang,
+        }),
       );
     }
 
@@ -189,14 +222,15 @@ export async function generateCode(db) {
   throw new Error('unable to generate unique session code');
 }
 
-export function typeLabel(type) {
-  return TYPES.find((t) => t.value === type)?.label ?? type;
+export function typeLabel(type, lang = DEFAULT_LANG) {
+  const key = TYPE_KEYS[type];
+  return key ? t(lang, key) : type;
 }
 
-function statusBadge(status) {
-  if (status === 'open') return '<strong style="color:#1f6b3d">開放中</strong>';
-  if (status === 'closed') return '<span class="muted">已結束</span>';
-  return '草稿';
+function statusBadge(status, lang = DEFAULT_LANG) {
+  if (status === 'open') return `<strong style="color:#1f6b3d">${escapeHtml(t(lang, 'statusOpen'))}</strong>`;
+  if (status === 'closed') return `<span class="muted">${escapeHtml(t(lang, 'statusClosed'))}</span>`;
+  return escapeHtml(t(lang, 'statusDraft'));
 }
 
 function isValidDate(value) {
