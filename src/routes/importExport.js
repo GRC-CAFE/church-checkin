@@ -1,6 +1,6 @@
 import { audit } from '../audit.js';
 import { applyImport, planImport, toCsv } from '../csv.js';
-import { readForm, redirect, sendHtml } from '../http.js';
+import { readForm, sendHtml } from '../http.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
 
 export function registerImportExportRoutes(router, ctx) {
@@ -34,7 +34,7 @@ document.getElementById('file').addEventListener('change', function (event) {
   router.post('/admin/members/import/preview', async (req, res) => {
     const form = await readForm(req);
     const csvText = String(form.csv ?? '');
-    const plan = planImport(db, csvText);
+    const plan = await planImport(db, csvText);
 
     if (plan.error) {
       return sendHtml(res, 400, layout({ title: 'CSV 匯入', body: messagePage(plan.error), nav: adminNav() }));
@@ -86,14 +86,14 @@ ${previewRows
 
   router.post('/admin/members/import/confirm', async (req, res) => {
     const form = await readForm(req);
-    const plan = planImport(db, String(form.csv ?? ''));
+    const plan = await planImport(db, String(form.csv ?? ''));
 
     if (plan.error) {
       return sendHtml(res, 400, layout({ title: 'CSV 匯入', body: messagePage(plan.error), nav: adminNav() }));
     }
 
-    const result = applyImport(db, plan);
-    audit(db, 'admin', req.admin?.id ?? null, 'members.import', result);
+    const result = await applyImport(db, plan);
+    await audit(db, 'admin', req.admin?.id ?? null, 'members.import', result);
     const body = `
 <h1>匯入完成</h1>
 <div class="notice">新增 ${result.inserted} 人、更新 ${result.updated} 人。</div>
@@ -102,16 +102,14 @@ ${previewRows
     sendHtml(res, 200, layout({ title: '匯入完成', body, nav: adminNav() }));
   });
 
-  router.get('/admin/members/export.csv', (req, res) => {
-    const rows = db
-      .prepare(
-        `SELECT m.name, m.english_name, m.gender, m.phone, m.birthday_mmdd,
-                COALESCE(g.name, '') AS group_name, m.status, m.note
-         FROM members m LEFT JOIN groups g ON g.id = m.group_id
-         ORDER BY CASE m.status WHEN 'active' THEN 0 ELSE 1 END, m.name`,
-      )
-      .all()
-      .map((row) => ({ ...row, group: row.group_name }));
+  router.get('/admin/members/export.csv', async (req, res) => {
+    const exportRes = await db.execute(
+      `SELECT m.name, m.english_name, m.gender, m.phone, m.birthday_mmdd,
+              COALESCE(g.name, '') AS group_name, m.status, m.note
+       FROM members m LEFT JOIN groups g ON g.id = m.group_id
+       ORDER BY CASE m.status WHEN 'active' THEN 0 ELSE 1 END, m.name`,
+    );
+    const rows = (exportRes.rows ?? []).map((row) => ({ ...row, group: row.group_name }));
 
     const csv = toCsv(rows);
     res.writeHead(200, {
