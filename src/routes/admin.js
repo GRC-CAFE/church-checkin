@@ -7,18 +7,19 @@ import {
   setAdminCookie,
   verifyPassword,
 } from '../auth.js';
+import { DEFAULT_LANG, t } from '../i18n.js';
 import { isSecureRequest, readForm, redirect, sendHtml } from '../http.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
 
 export function registerAdminRoutes(router, ctx) {
   const { db, config, secret } = ctx;
 
-  router.get('/admin/login', async (req, res) => {
+  router.get('/admin/login', async (req, res, { lang = DEFAULT_LANG } = {}) => {
     if (await currentAdmin(req, db, secret)) return redirect(res, '/admin');
-    sendHtml(res, 200, loginPage());
+    sendHtml(res, 200, loginPage('', lang));
   });
 
-  router.post('/admin/login', async (req, res) => {
+  router.post('/admin/login', async (req, res, { lang = DEFAULT_LANG } = {}) => {
     const form = await readForm(req);
     const username = String(form.username ?? '').trim();
     const password = String(form.password ?? '');
@@ -29,7 +30,7 @@ export function registerAdminRoutes(router, ctx) {
     });
     const admin = adminRes.rows?.[0] ?? null;
     if (!admin || !verifyPassword(password, admin.password_hash)) {
-      return sendHtml(res, 401, loginPage('帳號或密碼不正確'));
+      return sendHtml(res, 401, loginPage(t(lang, 'invalidCredentials'), lang));
     }
 
     await db.execute({
@@ -46,14 +47,13 @@ export function registerAdminRoutes(router, ctx) {
     redirect(res, '/admin/login');
   });
 
-  router.get('/admin/backup', async (req, res) => {
+  router.get('/admin/backup', async (req, res, { lang = DEFAULT_LANG } = {}) => {
     const file = latestBackupFile(config.backupDir);
     if (!file) {
-      return sendHtml(
-        res,
-        404,
-        layout({ title: '備份', body: '<h1>暫時未有備份</h1><p><a class="button" href="/admin">返回</a></p>', nav: adminNav() }),
-      );
+      const title = lang === 'en' ? 'Backup' : '备份';
+      const heading = lang === 'en' ? 'No backups available yet.' : '暂无备份。';
+      const body = `<h1>${escapeHtml(heading)}</h1><p><a class="button" href="/admin">${escapeHtml(t(lang, 'back'))}</a></p>`;
+      return sendHtml(res, 404, layout({ title, body, nav: adminNav(lang), lang }));
     }
 
     await audit(db, 'admin', req.admin?.id ?? null, 'backup.download', { file: file.name });
@@ -68,7 +68,7 @@ export function registerAdminRoutes(router, ctx) {
     res.end(data);
   });
 
-  router.get('/admin', async (req, res) => {
+  router.get('/admin', async (req, res, { lang = DEFAULT_LANG } = {}) => {
     const [membersRes, sessionsRes, openRes] = await Promise.all([
       db.execute("SELECT COUNT(*) AS n FROM members WHERE status = 'active'"),
       db.execute('SELECT COUNT(*) AS n FROM sessions'),
@@ -79,35 +79,46 @@ export function registerAdminRoutes(router, ctx) {
     const sessions = Number(sessionsRes.rows?.[0]?.n ?? 0);
     const open = openRes.rows?.[0] ?? null;
 
+    const isEn = lang === 'en';
+    const pageTitle = isEn ? 'Admin Dashboard' : '后台首页';
+    const statsLine = isEn
+      ? `Active Members: <strong>${members}</strong> | Sessions: <strong>${sessions}</strong>`
+      : `在籍会员：<strong>${members}</strong> | 聚会场次：<strong>${sessions}</strong>`;
+    const activeLabel = isEn ? 'In progress' : '进行中';
+    const noOpenText = isEn ? 'No open session right now.' : '目前没有开放的聚会。';
+    const manageMembersText = isEn ? 'Manage Members' : '管理会员';
+    const manageSessionsText = isEn ? 'Sessions & Check-in' : '聚会与点名';
+    const downloadBackupText = isEn ? 'Download DB Backup' : '下载数据库备份';
+
     const body = `
-<h1>後台首頁</h1>
+<h1>${escapeHtml(pageTitle)}</h1>
 <div class="notice">
-  在籍會員：<strong>${members}</strong> | 聚會場次：<strong>${sessions}</strong>
+  ${statsLine}
 </div>
 ${
   open
-    ? `<p>進行中：<strong>${escapeHtml(open.title || open.type)}</strong>（${escapeHtml(open.service_date)}）</p>`
-    : '<p class="muted">目前沒有開放的聚會。</p>'
+    ? `<p>${escapeHtml(activeLabel)}：<strong>${escapeHtml(open.title || open.type)}</strong>（${escapeHtml(open.service_date)}）</p>`
+    : `<p class="muted">${escapeHtml(noOpenText)}</p>`
 }
-<p><a class="button" href="/admin/members">管理會員</a></p>
-<p><a class="button" href="/admin/sessions">聚會與點名</a></p>
-<p><a class="button secondary" href="/admin/backup">下載資料庫備份</a></p>
+<p><a class="button" href="/admin/members">${escapeHtml(manageMembersText)}</a></p>
+<p><a class="button" href="/admin/sessions">${escapeHtml(manageSessionsText)}</a></p>
+<p><a class="button secondary" href="/admin/backup">${escapeHtml(downloadBackupText)}</a></p>
 `;
-    sendHtml(res, 200, layout({ title: '後台', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title: isEn ? 'Admin' : '后台', body, nav: adminNav(lang), lang }));
   });
 }
 
-function loginPage(error = '') {
+function loginPage(error = '', lang = DEFAULT_LANG) {
   const body = `
-<h1>管理員登入</h1>
+<h1>${escapeHtml(t(lang, 'loginTitle'))}</h1>
 ${error ? `<div class="error">${escapeHtml(error)}</div>` : ''}
 <form method="post" action="/admin/login">
-  <label for="username">帳號</label>
+  <label for="username">${escapeHtml(t(lang, 'username'))}</label>
   <input id="username" name="username" autocomplete="username" required>
-  <label for="password">密碼</label>
+  <label for="password">${escapeHtml(t(lang, 'password'))}</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
-  <button type="submit">登入</button>
+  <button type="submit">${escapeHtml(t(lang, 'login'))}</button>
 </form>
 `;
-  return layout({ title: '登入', body });
+  return layout({ title: t(lang, 'login'), body, lang });
 }
