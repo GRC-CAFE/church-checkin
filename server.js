@@ -1,18 +1,20 @@
 import { createApp } from './src/app.js';
 import { startBackupScheduler } from './src/backup.js';
 import { loadConfig } from './src/config.js';
-import { openDb } from './src/db.js';
+import { migrate, openDb } from './src/db.js';
 
 const config = loadConfig();
 const db = openDb(config.dbPath);
 
-const app = createApp({ db, config });
+await migrate(db);
+
+const app = await createApp({ db, config });
 const server = app.listen(config.port, () => {
   console.log(`church-checkin (admin + public) http://localhost:${config.port}`);
-  console.log(`db: ${config.dbPath}`);
+  console.log(`turso db connected`);
 });
 
-const publicApp = createApp({ db, config, publicOnly: true });
+const publicApp = await createApp({ db, config, publicOnly: true });
 const publicServer = publicApp.listen(config.publicPort, () => {
   console.log(`church-checkin (public only) http://localhost:${config.publicPort}`);
 });
@@ -26,7 +28,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
       pending -= 1;
       if (pending > 0) return;
       try {
-        db.close();
+        if (typeof db.close === 'function') db.close();
       } catch {
         // ignore
       }
