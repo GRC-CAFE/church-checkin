@@ -15,8 +15,9 @@ const TYPES = [
 export function registerSessionRoutes(router, ctx) {
   const { db, config } = ctx;
 
-  router.get('/admin/sessions', (req, res) => {
-    const rows = db.prepare('SELECT * FROM sessions ORDER BY service_date DESC, id DESC LIMIT 100').all();
+  router.get('/admin/sessions', async (req, res) => {
+    const listRes = await db.execute('SELECT * FROM sessions ORDER BY service_date DESC, id DESC LIMIT 100');
+    const rows = listRes.rows ?? [];
 
     const body = `
 <h1>聚會與點名</h1>
@@ -70,35 +71,42 @@ ${rows
       );
     }
 
-    const code = generateCode(db);
-    const result = db
-      .prepare(
-        `INSERT INTO sessions (type, title, service_date, status, code)
-         VALUES (?, ?, ?, 'draft', ?)`,
-      )
-      .run(type, title, serviceDate, code);
+    const code = await generateCode(db);
+    const result = await db.execute({
+      sql: `INSERT INTO sessions (type, title, service_date, status, code)
+            VALUES (?, ?, ?, 'draft', ?)`,
+      args: [type, title, serviceDate, code],
+    });
     const sessionId = Number(result.lastInsertRowid);
 
-    audit(db, 'admin', req.admin?.id ?? null, 'session.create', { id: sessionId, code });
+    await audit(db, 'admin', req.admin?.id ?? null, 'session.create', { id: sessionId, code });
     redirect(res, `/admin/sessions/${sessionId}`);
   });
 
-  router.get('/admin/sessions/:id', (req, res, { params }) => {
-    const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(Number(params.id));
+  router.get('/admin/sessions/:id', async (req, res, { params }) => {
+    const sessionRes = await db.execute({
+      sql: 'SELECT * FROM sessions WHERE id = ?',
+      args: [Number(params.id)],
+    });
+    const session = sessionRes.rows?.[0] ?? null;
     if (!session) {
       return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到場次</h1>', nav: adminNav() }));
     }
 
     const base = publicBaseUrl(req, config);
     const checkinUrl = session.code ? `${base}/c/${session.code}` : '';
-    const attended = db.prepare('SELECT COUNT(*) AS n FROM attendance WHERE session_id = ?').get(session.id).n;
+    const attendedRes = await db.execute({
+      sql: 'SELECT COUNT(*) AS n FROM attendance WHERE session_id = ?',
+      args: [session.id],
+    });
+    const attended = Number(attendedRes.rows?.[0]?.n ?? 0);
 
     const body = `
 <h1>${escapeHtml(session.title || typeLabel(session.type))}</h1>
 <div class="notice">
-  日期：<strong>${escapeHtml(session.service_date)}</strong>　|　狀態：${statusBadge(session.status)}
-  ${session.code ? `　|　Code：<strong>${escapeHtml(session.code)}</strong>` : ''}
-  ${session.status === 'open' ? `　|　已點名：<strong>${Number(attended)}</strong>` : ''}
+  日期：<strong>${escapeHtml(session.service_date)}</strong> | 狀態：${statusBadge(session.status)}
+  ${session.code ? ` | Code：<strong>${escapeHtml(session.code)}</strong>` : ''}
+  ${session.status === 'open' ? ` | 已點名：<strong>${attended}</strong>` : ''}
 </div>
 ${
   session.status === 'open' && checkinUrl
@@ -128,8 +136,12 @@ ${
     sendHtml(res, 200, layout({ title: '場次', body, nav: adminNav() }));
   });
 
-  router.post('/admin/sessions/:id/open', (req, res, { params }) => {
-    const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(Number(params.id));
+  router.post('/admin/sessions/:id/open', async (req, res, { params }) => {
+    const sessionRes = await db.execute({
+      sql: 'SELECT * FROM sessions WHERE id = ?',
+      args: [Number(params.id)],
+    });
+    const session = sessionRes.rows?.[0] ?? null;
     if (!session) {
       return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到場次</h1>', nav: adminNav() }));
     }
@@ -141,37 +153,38 @@ ${
       );
     }
 
-    db.exec('BEGIN');
-    try {
-      db.prepare("UPDATE sessions SET status = 'closed', closes_at = datetime('now') WHERE status = 'open'").run();
-      db.prepare("UPDATE sessions SET status = 'open', opens_at = datetime('now') WHERE id = ?").run(session.id);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    await db.execute("UPDATE sessions SET status = 'closed', closes_at = datetime('now') WHERE status = 'open'");
+    await db.execute({
+      sql: "UPDATE sessions SET status = 'open', opens_at = datetime('now') WHERE id = ?",
+      args: [session.id],
+    });
 
-    audit(db, 'admin', req.admin?.id ?? null, 'session.open', { id: session.id });
+    await audit(db, 'admin', req.admin?.id ?? null, 'session.open', { id: session.id });
     redirect(res, `/admin/sessions/${session.id}`);
   });
 
-  router.post('/admin/sessions/:id/close', (req, res, { params }) => {
-    db.prepare("UPDATE sessions SET status = 'closed', closes_at = datetime('now') WHERE id = ?").run(
-      Number(params.id),
-    );
-    audit(db, 'admin', req.admin?.id ?? null, 'session.close', { id: Number(params.id) });
-    redirect(res, `/admin/sessions/${params.id}`);
+  router.post('/admin/sessions/:id/close', async (req, res, { params }) => {
+    const id = Number(params.id);
+    await db.execute({
+      sql: "UPDATE sessions SET status = 'closed', closes_at = datetime('now') WHERE id = ?",
+      args: [id],
+    });
+    await audit(db, 'admin', req.admin?.id ?? null, 'session.close', { id });
+    redirect(res, `/admin/sessions/${id}`);
   });
 }
 
-export function generateCode(db) {
+export async function generateCode(db) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     let code = '';
     for (let i = 0; i < 6; i += 1) {
       code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
     }
-    const exists = db.prepare('SELECT 1 FROM sessions WHERE code = ?').get(code);
-    if (!exists) return code;
+    const existsRes = await db.execute({
+      sql: 'SELECT 1 FROM sessions WHERE code = ?',
+      args: [code],
+    });
+    if (!existsRes.rows || existsRes.rows.length === 0) return code;
   }
   throw new Error('unable to generate unique session code');
 }
