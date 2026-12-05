@@ -10,22 +10,23 @@ ORDER BY CASE m.status WHEN 'active' THEN 0 ELSE 1 END, m.name`;
 export function registerMemberRoutes(router, ctx) {
   const { db } = ctx;
 
-  router.get('/admin/members', (req, res, { url }) => {
+  router.get('/admin/members', async (req, res, { url }) => {
     const q = (url.searchParams.get('q') ?? '').trim();
     let rows;
 
     if (q) {
       const like = `%${q}%`;
-      rows = db
-        .prepare(
-          `SELECT m.*, g.name AS group_name
-           FROM members m LEFT JOIN groups g ON g.id = m.group_id
-           WHERE m.name LIKE ? OR COALESCE(m.english_name, '') LIKE ? OR COALESCE(m.phone, '') LIKE ?
-           ORDER BY CASE m.status WHEN 'active' THEN 0 ELSE 1 END, m.name`,
-        )
-        .all(like, like, like);
+      const searchRes = await db.execute({
+        sql: `SELECT m.*, g.name AS group_name
+              FROM members m LEFT JOIN groups g ON g.id = m.group_id
+              WHERE m.name LIKE ? OR COALESCE(m.english_name, '') LIKE ? OR COALESCE(m.phone, '') LIKE ?
+              ORDER BY CASE m.status WHEN 'active' THEN 0 ELSE 1 END, m.name`,
+        args: [like, like, like],
+      });
+      rows = searchRes.rows ?? [];
     } else {
-      rows = db.prepare(LIST_SQL).all();
+      const listRes = await db.execute(LIST_SQL);
+      rows = listRes.rows ?? [];
     }
 
     const body = `
@@ -58,8 +59,7 @@ ${rows
 </tr>`,
   )
   .join('')}
-</tbody>
-</table>`
+</tbody></table>`
 }
 `;
     sendHtml(res, 200, layout({ title: '會員', body, nav: adminNav() }));
@@ -76,23 +76,24 @@ ${rows
       return sendHtml(res, 400, layout({ title: '新增會員', body: memberForm(form, errors.join('；')), nav: adminNav() }));
     }
 
-    const groupId = resolveGroup(db, form.group);
-    const result = db.prepare(
-      `INSERT INTO members (name, english_name, gender, phone, birthday_mmdd, group_id, status, note, fallback_code)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      form.name,
-      form.english_name,
-      form.gender,
-      form.phone,
-      form.birthday_mmdd,
-      groupId,
-      form.status,
-      form.note,
-      form.fallback_code,
-    );
+    const groupId = await resolveGroup(db, form.group);
+    const result = await db.execute({
+      sql: `INSERT INTO members (name, english_name, gender, phone, birthday_mmdd, group_id, status, note, fallback_code)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        form.name,
+        form.english_name,
+        form.gender,
+        form.phone,
+        form.birthday_mmdd,
+        groupId,
+        form.status,
+        form.note,
+        form.fallback_code,
+      ],
+    });
 
-    audit(db, 'admin', req.admin?.id ?? null, 'member.create', {
+    await audit(db, 'admin', req.admin?.id ?? null, 'member.create', {
       id: Number(result.lastInsertRowid),
       name: form.name,
     });
@@ -100,13 +101,13 @@ ${rows
     redirect(res, '/admin/members');
   });
 
-  router.get('/admin/members/:id/edit', (req, res, { params }) => {
-    const member = db
-      .prepare(
-        `SELECT m.*, g.name AS group_name FROM members m
-         LEFT JOIN groups g ON g.id = m.group_id WHERE m.id = ?`,
-      )
-      .get(Number(params.id));
+  router.get('/admin/members/:id/edit', async (req, res, { params }) => {
+    const memberRes = await db.execute({
+      sql: `SELECT m.*, g.name AS group_name FROM members m
+            LEFT JOIN groups g ON g.id = m.group_id WHERE m.id = ?`,
+      args: [Number(params.id)],
+    });
+    const member = memberRes.rows?.[0] ?? null;
 
     if (!member) return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到會員</h1>', nav: adminNav() }));
 
@@ -115,8 +116,13 @@ ${rows
 
   router.post('/admin/members/:id', async (req, res, { params }) => {
     const id = Number(params.id);
-    const existing = db.prepare('SELECT id FROM members WHERE id = ?').get(id);
-    if (!existing) return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到會員</h1>', nav: adminNav() }));
+    const existingRes = await db.execute({
+      sql: 'SELECT id FROM members WHERE id = ?',
+      args: [id],
+    });
+    if (!existingRes.rows?.[0]) {
+      return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到會員</h1>', nav: adminNav() }));
+    }
 
     const form = normalise(await readForm(req));
     const errors = validate(form);
@@ -128,41 +134,46 @@ ${rows
       );
     }
 
-    const groupId = resolveGroup(db, form.group);
-    db.prepare(
-      `UPDATE members SET name = ?, english_name = ?, gender = ?, phone = ?, birthday_mmdd = ?,
-       group_id = ?, status = ?, note = ?, fallback_code = ?, updated_at = datetime('now') WHERE id = ?`,
-    ).run(
-      form.name,
-      form.english_name,
-      form.gender,
-      form.phone,
-      form.birthday_mmdd,
-      groupId,
-      form.status,
-      form.note,
-      form.fallback_code,
-      id,
-    );
+    const groupId = await resolveGroup(db, form.group);
+    await db.execute({
+      sql: `UPDATE members SET name = ?, english_name = ?, gender = ?, phone = ?, birthday_mmdd = ?,
+            group_id = ?, status = ?, note = ?, fallback_code = ?, updated_at = datetime('now') WHERE id = ?`,
+      args: [
+        form.name,
+        form.english_name,
+        form.gender,
+        form.phone,
+        form.birthday_mmdd,
+        groupId,
+        form.status,
+        form.note,
+        form.fallback_code,
+        id,
+      ],
+    });
 
-    audit(db, 'admin', req.admin?.id ?? null, 'member.update', { id });
+    await audit(db, 'admin', req.admin?.id ?? null, 'member.update', { id });
 
     redirect(res, '/admin/members');
   });
 
-  router.post('/admin/members/:id/deactivate', (req, res, { params }) => {
-    db.prepare("UPDATE members SET status = 'inactive', updated_at = datetime('now') WHERE id = ?").run(
-      Number(params.id),
-    );
-    audit(db, 'admin', req.admin?.id ?? null, 'member.deactivate', { id: Number(params.id) });
+  router.post('/admin/members/:id/deactivate', async (req, res, { params }) => {
+    const id = Number(params.id);
+    await db.execute({
+      sql: "UPDATE members SET status = 'inactive', updated_at = datetime('now') WHERE id = ?",
+      args: [id],
+    });
+    await audit(db, 'admin', req.admin?.id ?? null, 'member.deactivate', { id });
     redirect(res, '/admin/members');
   });
 
-  router.post('/admin/members/:id/activate', (req, res, { params }) => {
-    db.prepare("UPDATE members SET status = 'active', updated_at = datetime('now') WHERE id = ?").run(
-      Number(params.id),
-    );
-    audit(db, 'admin', req.admin?.id ?? null, 'member.activate', { id: Number(params.id) });
+  router.post('/admin/members/:id/activate', async (req, res, { params }) => {
+    const id = Number(params.id);
+    await db.execute({
+      sql: "UPDATE members SET status = 'active', updated_at = datetime('now') WHERE id = ?",
+      args: [id],
+    });
+    await audit(db, 'admin', req.admin?.id ?? null, 'member.activate', { id });
     redirect(res, '/admin/members');
   });
 }
@@ -201,11 +212,19 @@ function validate(member) {
   return errors;
 }
 
-function resolveGroup(db, name) {
+async function resolveGroup(db, name) {
   if (!name) return null;
-  const existing = db.prepare('SELECT id FROM groups WHERE name = ?').get(name);
+  const existingRes = await db.execute({
+    sql: 'SELECT id FROM groups WHERE name = ?',
+    args: [name],
+  });
+  const existing = existingRes.rows?.[0] ?? null;
   if (existing) return existing.id;
-  const result = db.prepare('INSERT INTO groups (name) VALUES (?)').run(name);
+
+  const result = await db.execute({
+    sql: 'INSERT INTO groups (name) VALUES (?)',
+    args: [name],
+  });
   return Number(result.lastInsertRowid);
 }
 
