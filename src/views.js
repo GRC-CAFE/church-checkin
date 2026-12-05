@@ -1,3 +1,5 @@
+import { DEFAULT_LANG, t } from './i18n.js';
+
 export function escapeHtml(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -12,7 +14,7 @@ const CSS = `
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   font-size: 19px;
   line-height: 1.55;
   color: #1a1a1a;
@@ -23,6 +25,12 @@ header {
   display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
 }
 header a { color: #fff; text-decoration: none; font-weight: 600; }
+.lang-switch { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.lang-switch a {
+  font-size: 15px; padding: 4px 10px; border-radius: 6px;
+  border: 1px solid rgba(255,255,255,0.35); opacity: 0.85;
+}
+.lang-switch a.active { background: #2d8a52; border-color: #2d8a52; opacity: 1; }
 main { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
 h1 { font-size: 1.6rem; margin: 0 0 16px; }
 h2 { font-size: 1.25rem; margin: 24px 0 12px; }
@@ -49,9 +57,21 @@ button.danger { background: #a12c2c; }
 .big { font-size: 2.4rem; font-weight: 800; }
 `;
 
-export function layout({ title, body, nav = null }) {
+export function langSwitcher(lang = DEFAULT_LANG) {
+  const isZh = lang !== 'en';
+  return `<span class="lang-switch">
+  <a href="?lang=zh" class="${isZh ? 'active' : ''}">简中</a>
+  <a href="?lang=en" class="${!isZh ? 'active' : ''}">EN</a>
+</span>`;
+}
+
+export function layout({ title, body, nav = null, lang = DEFAULT_LANG }) {
+  const htmlLang = lang === 'en' ? 'en' : 'zh-Hans';
+  const headerHtml = nav
+    ? `<header>${nav}${langSwitcher(lang)}</header>`
+    : `<header style="justify-content:flex-end">${langSwitcher(lang)}</header>`;
   return `<!doctype html>
-<html lang="zh-Hant">
+<html lang="${htmlLang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -59,20 +79,20 @@ export function layout({ title, body, nav = null }) {
 <style>${CSS}</style>
 </head>
 <body>
-${nav ? `<header>${nav}</header>` : ''}
+${headerHtml}
 <main>${body}</main>
 </body>
 </html>`;
 }
 
-export function adminNav() {
+export function adminNav(lang = DEFAULT_LANG) {
   return `
-<a href="/admin">首頁</a>
-<a href="/admin/members">會員</a>
-<a href="/admin/sessions">聚會</a>
-<a href="/admin/stats">統計</a>
-<a href="/admin/devices">裝置</a>
+<a href="/admin">${escapeHtml(t(lang, 'navHome'))}</a>
+<a href="/admin/members">${escapeHtml(t(lang, 'navMembers'))}</a>
+<a href="/admin/sessions">${escapeHtml(t(lang, 'navSessions'))}</a>
+<a href="/admin/stats">${escapeHtml(t(lang, 'navStats'))}</a>
+<a href="/admin/devices">${escapeHtml(t(lang, 'navDevices'))}</a>
 <form method="post" action="/admin/logout" style="margin:0">
-  <button class="secondary" style="margin:0;padding:8px 14px;min-height:0;font-size:16px">登出</button>
+  <button class="secondary" style="margin:0;padding:8px 14px;min-height:0;font-size:16px">${escapeHtml(t(lang, 'logout'))}</button>
 </form>`;
 }
