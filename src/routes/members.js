@@ -1,4 +1,5 @@
 import { audit } from '../audit.js';
+import { DEFAULT_LANG, t } from '../i18n.js';
 import { readForm, redirect, sendHtml } from '../http.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
 
@@ -10,7 +11,7 @@ ORDER BY CASE m.status WHEN 'active' THEN 0 ELSE 1 END, m.name`;
 export function registerMemberRoutes(router, ctx) {
   const { db } = ctx;
 
-  router.get('/admin/members', async (req, res, { url }) => {
+  router.get('/admin/members', async (req, res, { url, lang = DEFAULT_LANG }) => {
     const q = (url.searchParams.get('q') ?? '').trim();
     let rows;
 
@@ -29,23 +30,27 @@ export function registerMemberRoutes(router, ctx) {
       rows = listRes.rows ?? [];
     }
 
+    const countText = q
+      ? t(lang, 'membersSearchCount', { count: rows.length, q: escapeHtml(q) })
+      : t(lang, 'membersCount', { count: rows.length });
+
     const body = `
-<h1>會員</h1>
+<h1>${escapeHtml(t(lang, 'membersTitle'))}</h1>
 <form method="get" action="/admin/members" class="search">
-  <input name="q" value="${escapeHtml(q)}" placeholder="搜尋姓名 / 英文名 / 電話">
-  <button type="submit">搜尋</button>
+  <input name="q" value="${escapeHtml(q)}" placeholder="${escapeHtml(t(lang, 'searchMemberPlaceholder'))}">
+  <button type="submit">${escapeHtml(t(lang, 'search'))}</button>
 </form>
 <p>
-  <a class="button" href="/admin/members/new">新增會員</a>
-  <a class="button secondary" href="/admin/members/import">CSV 匯入</a>
-  <a class="button secondary" href="/admin/members/export.csv">匯出 CSV</a>
+  <a class="button" href="/admin/members/new">${escapeHtml(t(lang, 'addMember'))}</a>
+  <a class="button secondary" href="/admin/members/import">${escapeHtml(t(lang, 'importCsv'))}</a>
+  <a class="button secondary" href="/admin/members/export.csv">${escapeHtml(t(lang, 'exportMembersCsv'))}</a>
 </p>
-<p class="muted">共 ${rows.length} 人${q ? `（搜尋：${escapeHtml(q)}）` : ''}</p>
+<p class="muted">${countText}</p>
 ${
   rows.length === 0
-    ? '<p class="notice">未有會員。可以先新增，或用 CSV 匯入。</p>'
+    ? `<p class="notice">${escapeHtml(t(lang, 'noMembersNotice'))}</p>`
     : `<table>
-<thead><tr><th>姓名</th><th>電話</th><th>生日</th><th>組別</th><th>狀態</th><th></th></tr></thead>
+<thead><tr><th>${escapeHtml(t(lang, 'name'))}</th><th>${escapeHtml(t(lang, 'phone'))}</th><th>${escapeHtml(t(lang, 'birthday'))}</th><th>${escapeHtml(t(lang, 'group'))}</th><th>${escapeHtml(t(lang, 'status'))}</th><th></th></tr></thead>
 <tbody>
 ${rows
   .map(
@@ -54,26 +59,39 @@ ${rows
   <td>${escapeHtml(m.phone ?? '')}</td>
   <td>${escapeHtml(m.birthday_mmdd ?? '')}</td>
   <td>${escapeHtml(m.group_name ?? '')}</td>
-  <td>${m.status === 'active' ? '在籍' : '停用'}</td>
-  <td><a href="/admin/members/${m.id}/edit">修改</a> · <a href="/admin/members/${m.id}/history">歷史</a></td>
+  <td>${m.status === 'active' ? escapeHtml(t(lang, 'activeStatus')) : escapeHtml(t(lang, 'inactiveStatus'))}</td>
+  <td><a href="/admin/members/${m.id}/edit">${escapeHtml(t(lang, 'edit'))}</a> · <a href="/admin/members/${m.id}/history">${escapeHtml(t(lang, 'history'))}</a></td>
 </tr>`,
   )
   .join('')}
 </tbody></table>`
 }
 `;
-    sendHtml(res, 200, layout({ title: '會員', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title: t(lang, 'membersTitle'), body, nav: adminNav(lang), lang }));
   });
 
-  router.get('/admin/members/new', (req, res) => {
-    sendHtml(res, 200, layout({ title: '新增會員', body: memberForm(), nav: adminNav() }));
+  router.get('/admin/members/new', (req, res, { lang = DEFAULT_LANG }) => {
+    sendHtml(
+      res,
+      200,
+      layout({ title: t(lang, 'newMemberTitle'), body: memberForm({}, '', lang), nav: adminNav(lang), lang }),
+    );
   });
 
-  router.post('/admin/members', async (req, res) => {
+  router.post('/admin/members', async (req, res, { lang = DEFAULT_LANG }) => {
     const form = normalise(await readForm(req));
-    const errors = validate(form);
+    const errors = validate(form, lang);
     if (errors.length > 0) {
-      return sendHtml(res, 400, layout({ title: '新增會員', body: memberForm(form, errors.join('；')), nav: adminNav() }));
+      return sendHtml(
+        res,
+        400,
+        layout({
+          title: t(lang, 'newMemberTitle'),
+          body: memberForm(form, errors.join(lang === 'en' ? '; ' : '；'), lang),
+          nav: adminNav(lang),
+          lang,
+        }),
+      );
     }
 
     const groupId = await resolveGroup(db, form.group);
@@ -101,7 +119,7 @@ ${rows
     redirect(res, '/admin/members');
   });
 
-  router.get('/admin/members/:id/edit', async (req, res, { params }) => {
+  router.get('/admin/members/:id/edit', async (req, res, { params, lang = DEFAULT_LANG }) => {
     const memberRes = await db.execute({
       sql: `SELECT m.*, g.name AS group_name FROM members m
             LEFT JOIN groups g ON g.id = m.group_id WHERE m.id = ?`,
@@ -109,28 +127,57 @@ ${rows
     });
     const member = memberRes.rows?.[0] ?? null;
 
-    if (!member) return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到會員</h1>', nav: adminNav() }));
+    if (!member) {
+      return sendHtml(
+        res,
+        404,
+        layout({
+          title: t(lang, 'notFound'),
+          body: `<h1>${escapeHtml(t(lang, 'memberNotFound'))}</h1>`,
+          nav: adminNav(lang),
+          lang,
+        }),
+      );
+    }
 
-    sendHtml(res, 200, layout({ title: '修改會員', body: memberForm(member), nav: adminNav() }));
+    sendHtml(
+      res,
+      200,
+      layout({ title: t(lang, 'editMemberTitle'), body: memberForm(member, '', lang), nav: adminNav(lang), lang }),
+    );
   });
 
-  router.post('/admin/members/:id', async (req, res, { params }) => {
+  router.post('/admin/members/:id', async (req, res, { params, lang = DEFAULT_LANG }) => {
     const id = Number(params.id);
     const existingRes = await db.execute({
       sql: 'SELECT id FROM members WHERE id = ?',
       args: [id],
     });
     if (!existingRes.rows?.[0]) {
-      return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到會員</h1>', nav: adminNav() }));
+      return sendHtml(
+        res,
+        404,
+        layout({
+          title: t(lang, 'notFound'),
+          body: `<h1>${escapeHtml(t(lang, 'memberNotFound'))}</h1>`,
+          nav: adminNav(lang),
+          lang,
+        }),
+      );
     }
 
     const form = normalise(await readForm(req));
-    const errors = validate(form);
+    const errors = validate(form, lang);
     if (errors.length > 0) {
       return sendHtml(
         res,
         400,
-        layout({ title: '修改會員', body: memberForm({ ...form, id }, errors.join('；')), nav: adminNav() }),
+        layout({
+          title: t(lang, 'editMemberTitle'),
+          body: memberForm({ ...form, id }, errors.join(lang === 'en' ? '; ' : '；'), lang),
+          nav: adminNav(lang),
+          lang,
+        }),
       );
     }
 
@@ -197,17 +244,17 @@ function normalise(form) {
   };
 }
 
-function validate(member) {
+function validate(member, lang = DEFAULT_LANG) {
   const errors = [];
-  if (!member.name) errors.push('姓名必填');
+  if (!member.name) errors.push(t(lang, 'nameRequired'));
   if (member.birthday_mmdd && !/^\d{4}$/.test(member.birthday_mmdd)) {
-    errors.push('生日必須是 4 位數字（MMDD），例如 0512');
+    errors.push(t(lang, 'invalidBirthday'));
   }
   if (member.fallback_code && !/^\d{4}$/.test(member.fallback_code)) {
-    errors.push('替代驗證碼必須是 4 位數字');
+    errors.push(t(lang, 'invalidFallbackCode'));
   }
   if (member.phone && !/^[0-9+\-\s]{4,20}$/.test(member.phone)) {
-    errors.push('電話格式不正確');
+    errors.push(t(lang, 'invalidPhone'));
   }
   return errors;
 }
@@ -228,55 +275,55 @@ async function resolveGroup(db, name) {
   return Number(result.lastInsertRowid);
 }
 
-function memberForm(member = {}, error = '') {
+function memberForm(member = {}, error = '', lang = DEFAULT_LANG) {
   const value = (key) => escapeHtml(member[key] ?? '');
   const groupName = member.group_name ?? member.group ?? '';
 
   return `
-<h1>${member.id ? '修改會員' : '新增會員'}</h1>
+<h1>${escapeHtml(member.id ? t(lang, 'editMemberTitle') : t(lang, 'newMemberTitle'))}</h1>
 ${error ? `<div class="error">${escapeHtml(error)}</div>` : ''}
 <form method="post" action="${member.id ? `/admin/members/${member.id}` : '/admin/members'}">
-  <label for="name">姓名 *</label>
+  <label for="name">${escapeHtml(t(lang, 'nameLabel'))}</label>
   <input id="name" name="name" value="${value('name')}" required>
 
-  <label for="english_name">英文名</label>
+  <label for="english_name">${escapeHtml(t(lang, 'englishNameLabel'))}</label>
   <input id="english_name" name="english_name" value="${value('english_name')}">
 
-  <label for="gender">性別</label>
+  <label for="gender">${escapeHtml(t(lang, 'genderLabel'))}</label>
   <select id="gender" name="gender">
-    <option value="">未填</option>
-    <option value="M" ${member.gender === 'M' ? 'selected' : ''}>男</option>
-    <option value="F" ${member.gender === 'F' ? 'selected' : ''}>女</option>
+    <option value="">${escapeHtml(t(lang, 'unspecified'))}</option>
+    <option value="M" ${member.gender === 'M' ? 'selected' : ''}>${escapeHtml(t(lang, 'male'))}</option>
+    <option value="F" ${member.gender === 'F' ? 'selected' : ''}>${escapeHtml(t(lang, 'female'))}</option>
   </select>
 
-  <label for="phone">手機（用嚟驗證尾 4 位）</label>
+  <label for="phone">${escapeHtml(t(lang, 'phoneLabel'))}</label>
   <input id="phone" name="phone" value="${value('phone')}" inputmode="tel">
 
-  <label for="birthday_mmdd">生日 MMDD（4 位，例如 0512）</label>
+  <label for="birthday_mmdd">${escapeHtml(t(lang, 'birthdayLabel'))}</label>
   <input id="birthday_mmdd" name="birthday_mmdd" value="${value('birthday_mmdd')}" inputmode="numeric" maxlength="4">
 
-  <label for="fallback_code">替代驗證碼（冇生日時用，4 位）</label>
+  <label for="fallback_code">${escapeHtml(t(lang, 'fallbackCodeLabel'))}</label>
   <input id="fallback_code" name="fallback_code" value="${value('fallback_code')}" inputmode="numeric" maxlength="4">
 
-  <label for="group">組別 / 團契</label>
+  <label for="group">${escapeHtml(t(lang, 'groupLabel'))}</label>
   <input id="group" name="group" value="${escapeHtml(groupName)}">
 
-  <label for="status">狀態</label>
+  <label for="status">${escapeHtml(t(lang, 'statusLabel'))}</label>
   <select id="status" name="status">
-    <option value="active" ${member.status !== 'inactive' ? 'selected' : ''}>在籍</option>
-    <option value="inactive" ${member.status === 'inactive' ? 'selected' : ''}>停用</option>
+    <option value="active" ${member.status !== 'inactive' ? 'selected' : ''}>${escapeHtml(t(lang, 'activeStatus'))}</option>
+    <option value="inactive" ${member.status === 'inactive' ? 'selected' : ''}>${escapeHtml(t(lang, 'inactiveStatus'))}</option>
   </select>
 
-  <label for="note">備註</label>
+  <label for="note">${escapeHtml(t(lang, 'noteLabel'))}</label>
   <input id="note" name="note" value="${value('note')}">
 
-  <button type="submit">儲存</button>
-  <a class="button secondary" href="/admin/members">返回</a>
+  <button type="submit">${escapeHtml(t(lang, 'save'))}</button>
+  <a class="button secondary" href="/admin/members">${escapeHtml(t(lang, 'back'))}</a>
 </form>
 ${
   member.id
     ? `<form method="post" action="/admin/members/${member.id}/${member.status === 'inactive' ? 'activate' : 'deactivate'}" style="margin-top:16px">
-  <button class="danger" type="submit">${member.status === 'inactive' ? '重新啟用' : '停用會員'}</button>
+  <button class="danger" type="submit">${escapeHtml(member.status === 'inactive' ? t(lang, 'activateMember') : t(lang, 'deactivateMember'))}</button>
 </form>`
     : ''
 }
