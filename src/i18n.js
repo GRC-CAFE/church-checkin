@@ -236,7 +236,7 @@ const MESSAGES = {
     sessionTypeSpecialNeeds: 'Living Water Special Family Assembly',
     sessionTypeYoungAdult: 'College & Young Adults Fellowship',
     sessionTypeYouth: 'Youth Fellowship',
-    sessionTypeChildren: 'Children's Ministry',
+    sessionTypeChildren: 'Children Ministry',
     sessionTypeOther: 'Other',
     sessionTypeGathering: 'Gathering',
     statusOpen: 'Open',
