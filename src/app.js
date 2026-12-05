@@ -12,9 +12,9 @@ import { registerSessionRoutes } from './routes/sessions.js';
 import { registerStatsRoutes } from './routes/stats.js';
 import { createRouter } from './router.js';
 
-export function createApp({ db, config, publicOnly = false }) {
+export async function createApp({ db, config, publicOnly = false }) {
   const secret = publicOnly ? null : loadSecret(config);
-  if (!publicOnly) ensureAdmin(db, config);
+  if (!publicOnly) await ensureAdmin(db, config);
 
   const router = createRouter();
   const ctx = { db, config, secret };
@@ -36,14 +36,14 @@ export function createApp({ db, config, publicOnly = false }) {
       const pathname = url.pathname;
 
       if (!publicOnly && req.method === 'GET' && pathname === '/health') {
-        return sendJson(res, 200, healthSnapshot(db, config));
+        return sendJson(res, 200, await healthSnapshot(db, config));
       }
 
       if (!publicOnly) {
         const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
         const isLoginPath = pathname === '/admin/login';
         if (isAdminPath && !isLoginPath) {
-          const admin = currentAdmin(req, db, secret);
+          const admin = await currentAdmin(req, db, secret);
           if (!admin) return redirect(res, '/admin/login');
           req.admin = admin;
         }
