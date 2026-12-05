@@ -1,12 +1,13 @@
+import { DEFAULT_LANG, t } from '../i18n.js';
 import { readForm, redirect, sendHtml } from '../http.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
 
 export function registerAttendanceRoutes(router, ctx) {
   const { db } = ctx;
 
-  router.get('/admin/sessions/:id/counter', async (req, res, { params, url }) => {
+  router.get('/admin/sessions/:id/counter', async (req, res, { params, url, lang = DEFAULT_LANG }) => {
     const session = await findSession(db, params.id);
-    if (!session) return notFound(res);
+    if (!session) return notFound(res, lang);
 
     const q = (url.searchParams.get('q') ?? '').trim();
     const done = url.searchParams.get('done');
@@ -30,24 +31,24 @@ export function registerAttendanceRoutes(router, ctx) {
     const members = membersRes.rows ?? [];
 
     const body = `
-<h1>櫃檯模式</h1>
+<h1>${escapeHtml(t(lang, 'counterTitle'))}</h1>
 <p class="muted">${escapeHtml(session.service_date)} ${escapeHtml(session.title || session.type)}</p>
-${done ? `<div class="notice">已為 ${escapeHtml(done)} 點名。</div>` : ''}
+${done ? `<div class="notice">${escapeHtml(t(lang, 'checkedInFor', { name: done }))}</div>` : ''}
 <form method="get" action="/admin/sessions/${session.id}/counter" class="search">
-  <input name="q" value="${escapeHtml(q)}" placeholder="搜尋姓名">
-  <button type="submit">搜尋</button>
+  <input name="q" value="${escapeHtml(q)}" placeholder="${escapeHtml(t(lang, 'searchNamePlaceholder'))}">
+  <button type="submit">${escapeHtml(t(lang, 'search'))}</button>
 </form>
 ${
   members.length === 0
-    ? '<p class="notice">沒有符合的會員。</p>'
+    ? `<p class="notice">${escapeHtml(t(lang, 'noMatchingMembers'))}</p>`
     : `<table>
-<thead><tr><th>姓名</th><th>狀態</th><th></th></tr></thead>
+<thead><tr><th>${escapeHtml(t(lang, 'name'))}</th><th>${escapeHtml(t(lang, 'status'))}</th><th></th></tr></thead>
 <tbody>
 ${members
   .map(
     (m) => `<tr>
   <td>${escapeHtml(m.name)}${m.english_name ? `<br><span class="muted">${escapeHtml(m.english_name)}</span>` : ''}</td>
-  <td>${m.attended ? '已點名' : '<span class="muted">未點名</span>'}</td>
+  <td>${m.attended ? escapeHtml(t(lang, 'checkedInStatus')) : `<span class="muted">${escapeHtml(t(lang, 'notCheckedInStatus'))}</span>`}</td>
   <td>
     ${
       m.attended
@@ -55,7 +56,7 @@ ${members
         : `<form method="post" action="/admin/sessions/${session.id}/counter" style="margin:0">
       <input type="hidden" name="member_id" value="${m.id}">
       <input type="hidden" name="name" value="${escapeHtml(m.name)}">
-      <button type="submit" style="margin:0">點名</button>
+      <button type="submit" style="margin:0">${escapeHtml(t(lang, 'checkInBtn'))}</button>
     </form>`
     }
   </td>
@@ -64,14 +65,14 @@ ${members
   .join('')}
 </tbody></table>`
 }
-<p><a class="button secondary" href="/admin/sessions/${session.id}">返回場次</a></p>
+<p><a class="button secondary" href="/admin/sessions/${session.id}">${escapeHtml(t(lang, 'backToSession'))}</a></p>
 `;
-    sendHtml(res, 200, layout({ title: '櫃檯模式', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title: t(lang, 'counterTitle'), body, nav: adminNav(lang), lang }));
   });
 
-  router.post('/admin/sessions/:id/counter', async (req, res, { params }) => {
+  router.post('/admin/sessions/:id/counter', async (req, res, { params, lang = DEFAULT_LANG }) => {
     const session = await findSession(db, params.id);
-    if (!session) return notFound(res);
+    if (!session) return notFound(res, lang);
 
     const form = await readForm(req);
     const memberId = Number(form.member_id);
@@ -88,9 +89,9 @@ ${members
     );
   });
 
-  router.get('/admin/sessions/:id/attendance', async (req, res, { params }) => {
+  router.get('/admin/sessions/:id/attendance', async (req, res, { params, lang = DEFAULT_LANG }) => {
     const session = await findSession(db, params.id);
-    if (!session) return notFound(res);
+    if (!session) return notFound(res, lang);
 
     const [attendedRes, absentRes] = await Promise.all([
       db.execute({
@@ -110,45 +111,46 @@ ${members
 
     const attended = attendedRes.rows ?? [];
     const absent = absentRes.rows ?? [];
+    const sep = lang === 'en' ? ', ' : '、';
 
     const body = `
-<h1>出席名單</h1>
+<h1>${escapeHtml(t(lang, 'attendanceTitle'))}</h1>
 <p class="muted">${escapeHtml(session.service_date)} ${escapeHtml(session.title || session.type)}</p>
-<div class="notice">已點名：<strong class="big">${attended.length}</strong> 人 | 缺席：<strong>${absent.length}</strong> 人</div>
+<div class="notice">${t(lang, 'attendedCountSummary', { attended: attended.length, absent: absent.length })}</div>
 
-<h2>已出席</h2>
+<h2>${escapeHtml(t(lang, 'attendedHeading'))}</h2>
 ${
   attended.length === 0
-    ? '<p class="muted">暫時未有。</p>'
+    ? `<p class="muted">${escapeHtml(t(lang, 'noAttendedYet'))}</p>`
     : `<table>
-<thead><tr><th>姓名</th><th>時間</th><th>方式</th></tr></thead>
+<thead><tr><th>${escapeHtml(t(lang, 'name'))}</th><th>${escapeHtml(t(lang, 'timeCol'))}</th><th>${escapeHtml(t(lang, 'methodCol'))}</th></tr></thead>
 <tbody>
 ${attended
   .map(
     (a) => `<tr>
   <td>${escapeHtml(a.name)}</td>
   <td>${escapeHtml(String(a.checked_at).replace('T', ' '))}</td>
-  <td>${a.method === 'counter' ? '櫃檯' : '自助'}</td>
+  <td>${a.method === 'counter' ? escapeHtml(t(lang, 'methodCounter')) : escapeHtml(t(lang, 'methodSelf'))}</td>
 </tr>`,
   )
   .join('')}
 </tbody></table>`
 }
 
-<h2>缺席</h2>
+<h2>${escapeHtml(t(lang, 'absentHeading'))}</h2>
 ${
   absent.length === 0
-    ? '<p class="muted">全部在籍會員都已點名。</p>'
-    : `<p>${absent.map((m) => escapeHtml(m.name)).join('、')}</p>`
+    ? `<p class="muted">${escapeHtml(t(lang, 'allAttendedNotice'))}</p>`
+    : `<p>${absent.map((m) => escapeHtml(m.name)).join(sep)}</p>`
 }
 
 <p>
-  <a class="button secondary" href="/admin/sessions/${session.id}">返回場次</a>
-  <a class="button" href="/admin/sessions/${session.id}/counter">櫃檯模式</a>
+  <a class="button secondary" href="/admin/sessions/${session.id}">${escapeHtml(t(lang, 'backToSession'))}</a>
+  <a class="button" href="/admin/sessions/${session.id}/counter">${escapeHtml(t(lang, 'counterTitle'))}</a>
 </p>
 <script>setTimeout(function () { location.reload(); }, 30000);</script>
 `;
-    sendHtml(res, 200, layout({ title: '出席名單', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title: t(lang, 'attendanceTitle'), body, nav: adminNav(lang), lang }));
   });
 }
 
@@ -160,6 +162,15 @@ async function findSession(db, id) {
   return res.rows?.[0] ?? null;
 }
 
-function notFound(res) {
-  return sendHtml(res, 404, layout({ title: '找不到', body: '<h1>找不到場次</h1>', nav: adminNav() }));
+function notFound(res, lang = DEFAULT_LANG) {
+  return sendHtml(
+    res,
+    404,
+    layout({
+      title: t(lang, 'notFound'),
+      body: `<h1>${escapeHtml(t(lang, 'sessionNotFound'))}</h1>`,
+      nav: adminNav(lang),
+      lang,
+    }),
+  );
 }
