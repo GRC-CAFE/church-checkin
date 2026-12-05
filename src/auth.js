@@ -4,19 +4,29 @@ import path from 'node:path';
 
 const COOKIE_NAME = 'ck_admin';
 const TTL_MS = 12 * 60 * 60 * 1000;
+let memorySecret = null;
 
 export function loadSecret(config) {
-  if (config.adminSecret) return config.adminSecret;
+  if (process.env.ADMIN_SECRET) return process.env.ADMIN_SECRET;
+  if (config?.adminSecret) return config.adminSecret;
+  if (memorySecret) return memorySecret;
 
-  const file = path.join(path.dirname(config.dbPath), 'secret.key');
+  const baseDir = config?.dbPath ? path.dirname(config.dbPath) : '/tmp';
+  const file = path.join(baseDir, 'secret.key');
   try {
     return fs.readFileSync(file, 'utf8').trim();
   } catch {
     // generate below
   }
+
   const secret = crypto.randomBytes(32).toString('hex');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, secret, { mode: 0o600 });
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, secret, { mode: 0o600 });
+  } catch {
+    // 云端不可写时回退到内存
+  }
+  memorySecret = secret;
   return secret;
 }
 
@@ -35,12 +45,13 @@ export function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(candidate, expected);
 }
 
-export function ensureAdmin(db, config) {
-  const count = db.prepare('SELECT COUNT(*) AS n FROM admins').get().n;
-  if (Number(count) > 0) return null;
+export async function ensureAdmin(db, config) {
+  const res = await db.execute('SELECT COUNT(*) AS n FROM admins');
+  const count = Number(res.rows?.[0]?.n ?? 0);
+  if (count > 0) return null;
 
-  const username = config.adminUsername || 'admin';
-  let password = config.adminPassword;
+  const username = process.env.ADMIN_USERNAME || config?.adminUsername || 'admin';
+  let password = process.env.ADMIN_PASSWORD || config?.adminPassword;
   let generated = false;
 
   if (!password) {
@@ -48,10 +59,10 @@ export function ensureAdmin(db, config) {
     generated = true;
   }
 
-  db.prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)').run(
-    username,
-    hashPassword(password),
-  );
+  await db.execute({
+    sql: 'INSERT INTO admins (username, password_hash) VALUES (?, ?)',
+    args: [username, hashPassword(password)],
+  });
 
   if (generated) {
     console.log('─── 首次啟動：已建立管理員帳號 ───');
@@ -88,11 +99,16 @@ export function verifyAdminCookie(value, secret, now = Date.now()) {
   return Number.isFinite(adminId) ? adminId : null;
 }
 
-export function currentAdmin(req, db, secret) {
+export async function currentAdmin(req, db, secret) {
   const cookies = parseCookieHeader(req.headers.cookie);
   const adminId = verifyAdminCookie(cookies[COOKIE_NAME], secret);
   if (!adminId) return null;
-  return db.prepare('SELECT id, username FROM admins WHERE id = ?').get(adminId) ?? null;
+
+  const res = await db.execute({
+    sql: 'SELECT id, username FROM admins WHERE id = ?',
+    args: [adminId],
+  });
+  return res.rows?.[0] ?? null;
 }
 
 export function setAdminCookie(res, adminId, secret, secure) {
