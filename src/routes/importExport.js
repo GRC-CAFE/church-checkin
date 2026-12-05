@@ -1,22 +1,36 @@
 import { audit } from '../audit.js';
 import { applyImport, planImport, toCsv } from '../csv.js';
+import { DEFAULT_LANG, t } from '../i18n.js';
 import { readForm, sendHtml } from '../http.js';
 import { adminNav, escapeHtml, layout } from '../views.js';
 
 export function registerImportExportRoutes(router, ctx) {
   const { db } = ctx;
 
-  router.get('/admin/members/import', (req, res) => {
+  router.get('/admin/members/import', (req, res, { lang = DEFAULT_LANG }) => {
+    const isEn = lang === 'en';
+    const title = isEn ? 'Import CSV' : 'CSV 导入';
+    const heading = isEn ? 'Import Members via CSV' : 'CSV 导入会员';
+    const desc = isEn
+      ? 'Supported columns: name, english_name, gender, phone, birthday_mmdd, group, status, note (optional columns supported; Chinese headers also accepted)'
+      : '支持字段：name, english_name, gender, phone, birthday_mmdd, group, status, note（可缺字段；亦接受中文表头）';
+    const fileLabel = isEn ? 'Choose CSV File' : '选择 CSV 文件';
+    const pasteLabel = isEn ? 'Or Paste CSV Content Directly' : '或直接粘贴 CSV 内容';
+    const placeholder = isEn
+      ? 'name,phone,birthday_mmdd,group\nJohn Tan,91234567,0512,Emmanuel Group'
+      : 'name,phone,birthday_mmdd,group\n张三,91234567,0512,以马内利团';
+    const previewBtn = isEn ? 'Preview Import' : '预览导入结果';
+
     const body = `
-<h1>CSV 匯入會員</h1>
-<p class="muted">支援欄位：name, english_name, gender, phone, birthday_mmdd, group, status, note（可缺欄位；亦接受中文標題）</p>
+<h1>${escapeHtml(heading)}</h1>
+<p class="muted">${escapeHtml(desc)}</p>
 <form method="post" action="/admin/members/import/preview">
-  <label for="file">選擇 CSV 檔案</label>
+  <label for="file">${escapeHtml(fileLabel)}</label>
   <input id="file" type="file" accept=".csv,text/csv">
-  <label for="csv">或直接貼上 CSV 內容</label>
-  <textarea id="csv" name="csv" rows="12" placeholder="name,phone,birthday_mmdd,group&#10;陳大文,91234567,0512,以馬內利團"></textarea>
-  <button type="submit">預覽匯入結果</button>
-  <a class="button secondary" href="/admin/members">返回</a>
+  <label for="csv">${escapeHtml(pasteLabel)}</label>
+  <textarea id="csv" name="csv" rows="12" placeholder="${escapeHtml(placeholder)}"></textarea>
+  <button type="submit">${escapeHtml(previewBtn)}</button>
+  <a class="button secondary" href="/admin/members">${escapeHtml(t(lang, 'back'))}</a>
 </form>
 <script>
 document.getElementById('file').addEventListener('change', function (event) {
@@ -28,32 +42,42 @@ document.getElementById('file').addEventListener('change', function (event) {
 });
 </script>
 `;
-    sendHtml(res, 200, layout({ title: 'CSV 匯入', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title, body, nav: adminNav(lang), lang }));
   });
 
-  router.post('/admin/members/import/preview', async (req, res) => {
+  router.post('/admin/members/import/preview', async (req, res, { lang = DEFAULT_LANG }) => {
     const form = await readForm(req);
     const csvText = String(form.csv ?? '');
     const plan = await planImport(db, csvText);
+    const isEn = lang === 'en';
+    const title = isEn ? 'Import Preview' : '导入预览';
 
     if (plan.error) {
-      return sendHtml(res, 400, layout({ title: 'CSV 匯入', body: messagePage(plan.error), nav: adminNav() }));
+      return sendHtml(
+        res,
+        400,
+        layout({ title, body: messagePage(plan.error, lang), nav: adminNav(lang), lang }),
+      );
     }
 
+    const insertLabel = isEn ? 'Add' : '新增';
+    const updateLabel = isEn ? 'Update' : '更新';
     const previewRows = [
-      ...plan.inserts.map((row) => ({ ...row, action: '新增' })),
-      ...plan.updates.map((row) => ({ ...row, action: '更新' })),
+      ...plan.inserts.map((row) => ({ ...row, action: insertLabel })),
+      ...plan.updates.map((row) => ({ ...row, action: updateLabel })),
     ].slice(0, 30);
 
+    const summaryHtml = isEn
+      ? `Total <strong>${plan.total}</strong> row(s): <strong>Add ${plan.inserts.length}</strong>, <strong>Update ${plan.updates.length}</strong>, <strong>Errors ${plan.errors.length}</strong>`
+      : `共 <strong>${plan.total}</strong> 行：<strong>新增 ${plan.inserts.length}</strong>、<strong>更新 ${plan.updates.length}</strong>、<strong>错误 ${plan.errors.length}</strong>`;
+
     const body = `
-<h1>匯入預覽</h1>
-<div class="notice">
-  共 ${plan.total} 行：<strong>新增 ${plan.inserts.length}</strong>、<strong>更新 ${plan.updates.length}</strong>、<strong>錯誤 ${plan.errors.length}</strong>
-</div>
+<h1>${escapeHtml(title)}</h1>
+<div class="notice">${summaryHtml}</div>
 ${
   plan.errors.length > 0
-    ? `<h2>錯誤（唔會匯入）</h2>
-<table><thead><tr><th>行號</th><th>問題</th></tr></thead><tbody>
+    ? `<h2>${escapeHtml(isEn ? 'Errors (will not be imported)' : '错误（不会导入）')}</h2>
+<table><thead><tr><th>${escapeHtml(isEn ? 'Line' : '行号')}</th><th>${escapeHtml(isEn ? 'Issue' : '问题')}</th></tr></thead><tbody>
 ${plan.errors
   .slice(0, 30)
   .map((e) => `<tr><td>${e.line}</td><td>${escapeHtml(e.message)}</td></tr>`)
@@ -61,12 +85,12 @@ ${plan.errors
 </tbody></table>`
     : ''
 }
-<h2>預覽（前 30 行）</h2>
-<table><thead><tr><th>動作</th><th>姓名</th><th>電話</th><th>生日</th><th>組別</th></tr></thead><tbody>
+<h2>${escapeHtml(isEn ? 'Preview (first 30 rows)' : '预览（前 30 行）')}</h2>
+<table><thead><tr><th>${escapeHtml(isEn ? 'Action' : '动作')}</th><th>${escapeHtml(t(lang, 'name'))}</th><th>${escapeHtml(t(lang, 'phone'))}</th><th>${escapeHtml(t(lang, 'birthday'))}</th><th>${escapeHtml(t(lang, 'group'))}</th></tr></thead><tbody>
 ${previewRows
   .map(
     (row) => `<tr>
-  <td>${row.action}</td>
+  <td>${escapeHtml(row.action)}</td>
   <td>${escapeHtml(row.data.name)}</td>
   <td>${escapeHtml(row.data.phone ?? '')}</td>
   <td>${escapeHtml(row.data.birthday_mmdd ?? '')}</td>
@@ -77,29 +101,39 @@ ${previewRows
 </tbody></table>
 <form method="post" action="/admin/members/import/confirm">
   <textarea name="csv" hidden>${escapeHtml(csvText)}</textarea>
-  <button type="submit">確認匯入</button>
-  <a class="button secondary" href="/admin/members/import">返回</a>
+  <button type="submit">${escapeHtml(isEn ? 'Confirm Import' : '确认导入')}</button>
+  <a class="button secondary" href="/admin/members/import">${escapeHtml(t(lang, 'back'))}</a>
 </form>
 `;
-    sendHtml(res, 200, layout({ title: '匯入預覽', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title, body, nav: adminNav(lang), lang }));
   });
 
-  router.post('/admin/members/import/confirm', async (req, res) => {
+  router.post('/admin/members/import/confirm', async (req, res, { lang = DEFAULT_LANG }) => {
     const form = await readForm(req);
     const plan = await planImport(db, String(form.csv ?? ''));
+    const isEn = lang === 'en';
+    const title = isEn ? 'Import Complete' : '导入完成';
 
     if (plan.error) {
-      return sendHtml(res, 400, layout({ title: 'CSV 匯入', body: messagePage(plan.error), nav: adminNav() }));
+      return sendHtml(
+        res,
+        400,
+        layout({ title, body: messagePage(plan.error, lang), nav: adminNav(lang), lang }),
+      );
     }
 
     const result = await applyImport(db, plan);
     await audit(db, 'admin', req.admin?.id ?? null, 'members.import', result);
+    const doneText = isEn
+      ? `Added ${result.inserted} member(s), updated ${result.updated} member(s).`
+      : `新增 ${result.inserted} 人、更新 ${result.updated} 人。`;
+
     const body = `
-<h1>匯入完成</h1>
-<div class="notice">新增 ${result.inserted} 人、更新 ${result.updated} 人。</div>
-<p><a class="button" href="/admin/members">返回會員列表</a></p>
+<h1>${escapeHtml(title)}</h1>
+<div class="notice">${escapeHtml(doneText)}</div>
+<p><a class="button" href="/admin/members">${escapeHtml(t(lang, 'backToMembers'))}</a></p>
 `;
-    sendHtml(res, 200, layout({ title: '匯入完成', body, nav: adminNav() }));
+    sendHtml(res, 200, layout({ title, body, nav: adminNav(lang), lang }));
   });
 
   router.get('/admin/members/export.csv', async (req, res) => {
@@ -122,7 +156,8 @@ ${previewRows
   });
 }
 
-function messagePage(message) {
-  return `<h1>CSV 匯入</h1><div class="error">${escapeHtml(message)}</div>
-<p><a class="button" href="/admin/members/import">返回</a></p>`;
+function messagePage(message, lang = DEFAULT_LANG) {
+  const title = lang === 'en' ? 'Import CSV' : 'CSV 导入';
+  return `<h1>${escapeHtml(title)}</h1><div class="error">${escapeHtml(message)}</div>
+<p><a class="button" href="/admin/members/import">${escapeHtml(t(lang, 'back'))}</a></p>`;
 }
